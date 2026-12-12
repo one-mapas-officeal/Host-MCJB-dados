@@ -5,7 +5,11 @@ import android.app.Presentation;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.content.SharedPreferences;
+import android.content.Intent;
 import android.os.Bundle;
+import android.util.Base64;
+import android.widget.Toast;
+import java.io.InputStream;
 import android.text.InputType;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -53,8 +57,37 @@ public class MainActivity extends Activity {
                 tv.show();
             }
         });
+        Button start = new Button(this);
+        start.setText("Iniciar sistema (via Termux)");
+        start.setOnClickListener(v -> iniciar());
+        form.addView(start);
         form.addView(host); form.addView(pin); form.addView(go);
         setContentView(form);
+        requestPermissions(new String[]{"com.termux.permission.RUN_COMMAND"}, 1);
+    }
+
+    /** Copia os scripts embutidos para o Termux e inicia o system.py (1a vez instala o Ubuntu: demora e baixa ~2 GB). */
+    void iniciar() {
+        try {
+            StringBuilder sh = new StringBuilder("mkdir -p ~/controle-tv && cd ~/controle-tv\n");
+            for (String f : new String[]{"system.py", "iniciar.sh", "instalar-termux.sh"}) {
+                InputStream in = getAssets().open(f);
+                byte[] b = new byte[in.available()];
+                in.read(b); in.close();
+                sh.append("echo ").append(Base64.encodeToString(b, Base64.NO_WRAP)).append(" | base64 -d > ").append(f).append("\n");
+            }
+            sh.append("[ -d $PREFIX/var/lib/proot-distro/installed-rootfs/ubuntu ] || sh instalar-termux.sh\n")
+              .append("pkill -f system.py; nohup sh iniciar.sh > log.txt 2>&1 &\n");
+            Intent i = new Intent("com.termux.RUN_COMMAND");
+            i.setClassName("com.termux", "com.termux.app.RunCommandService");
+            i.putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/sh");
+            i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", new String[]{"-c", sh.toString()});
+            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true);
+            startService(i);
+            Toast.makeText(this, "Iniciando... espere ~1 min (1a vez: bem mais) e toque em Conectar", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Falhou: " + e + " (Termux instalado? allow-external-apps=true?)", Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override public void onBackPressed() {
