@@ -1,6 +1,9 @@
 package com.mcjb.controletv;
 
 import android.app.Activity;
+import android.app.Presentation;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.text.InputType;
@@ -14,6 +17,7 @@ import android.widget.LinearLayout;
 public class MainActivity extends Activity {
     WebView web;
     LinearLayout form;
+    Presentation tv;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -23,7 +27,7 @@ public class MainActivity extends Activity {
         form.setPadding(40, 80, 40, 40);
         EditText host = new EditText(this), pin = new EditText(this);
         host.setHint("IP:porta (ex: 192.168.0.10:8080)");
-        host.setText(sp.getString("host", ""));
+        host.setText(sp.getString("host", "127.0.0.1:8080"));
         pin.setHint("PIN");
         pin.setInputType(InputType.TYPE_CLASS_NUMBER);
         pin.setText(sp.getString("pin", ""));
@@ -38,12 +42,22 @@ public class MainActivity extends Activity {
             web.getSettings().setJavaScriptEnabled(true);
             setContentView(web, new ViewGroup.LayoutParams(-1, -1));
             web.loadUrl("http://" + h + "/remote?p=" + p);
+            // tela externa (HDMI/Miracast) mostra o desktop; sem ela, use o link da TV do system.py
+            Display[] d = ((DisplayManager) getSystemService(DISPLAY_SERVICE)).getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION);
+            if (d.length > 0) {
+                tv = new Presentation(this, d[0]);
+                WebView w = new WebView(tv.getContext());
+                w.getSettings().setJavaScriptEnabled(true);
+                tv.setContentView(w);
+                w.loadUrl("http://" + h + "/?p=" + p);
+                tv.show();
+            }
         });
         form.addView(host); form.addView(pin); form.addView(go);
         setContentView(form);
     }
 
     @Override public void onBackPressed() {
-        if (web != null) { web = null; setContentView(form); } else super.onBackPressed();
+        if (web != null) { web = null; if (tv != null) { tv.dismiss(); tv = null; } setContentView(form); } else super.onBackPressed();
     }
 }

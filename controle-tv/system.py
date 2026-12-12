@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Linux Mint (X11) -> TV: transmite a tela e recebe mouse/teclado do app Android.
-Uso: sudo apt install xdotool python3-pip && pip install mss pillow && python3 system.py
-Na TV abra o link "TV" que aparece no terminal (navegador da TV). No celular, use o APK."""
-import io, json, secrets, socket, subprocess, time
+"""Desktop Linux (Mint/Cinnamon) no celular (Termux+proot) -> TV, controlado pelo app Android.
+Sem DISPLAY (celular) sobe um Xvfb :1 e a sessao $SESSAO (padrao cinnamon-session); com DISPLAY (PC X11) usa a tela existente.
+Na TV abra o link "TV" mostrado no terminal, ou deixe o APK mostrar na tela externa (HDMI/Miracast)."""
+import io, json, os, secrets, socket, subprocess, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 import mss
@@ -32,6 +32,12 @@ const i=document.getElementById('in');kb.onclick=()=>i.focus();
 i.oninput=e=>{if(e.data)send({t:'text',s:e.data});i.value=''};
 i.onkeydown=e=>{const m={Backspace:'BackSpace',Enter:'Return'}[e.key];if(m){send({t:'key',k:m});e.preventDefault()}};
 </script>"""
+
+def desktop():
+    if os.environ.get("DISPLAY"): return
+    subprocess.Popen(["Xvfb", ":1", "-screen", "0", "1280x720x24"]); os.environ["DISPLAY"] = ":1"; time.sleep(2)
+    # CINNAMON_2D: sem GPU no proot o Cinnamon 3D nao abre
+    subprocess.Popen(["dbus-run-session", "--", os.environ.get("SESSAO", "cinnamon-session")], env={**os.environ, "CINNAMON_2D": "true"})
 
 def xdo(*a): subprocess.run(["xdotool", *map(str, a)], check=False)
 
@@ -74,6 +80,8 @@ class H(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError): pass
 
 if __name__ == "__main__":
-    k = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); k.connect(("8.8.8.8", 80)); ip = k.getsockname()[0]
-    print(f"TV (abra no navegador da TV): http://{ip}:{PORT}/?p={PIN}\nApp Android: IP {ip}  PORTA {PORT}  PIN {PIN}")
+    desktop()
+    try: k = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); k.connect(("8.8.8.8", 80)); ip = k.getsockname()[0]
+    except OSError: ip = "127.0.0.1"
+    print(f"TV (abra no navegador da TV): http://{ip}:{PORT}/?p={PIN}\nApp Android: IP 127.0.0.1 (ou {ip})  PORTA {PORT}  PIN {PIN}")
     ThreadingHTTPServer(("", PORT), H).serve_forever()
