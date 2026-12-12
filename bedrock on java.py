@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Gateway Host MCJB: UDP 19132 (Bedrock) + TCP 25565 (Java) -> <nome>.MCJB.com
-Uso: python "bedrock on java.py" <nome> [--bedrock-port 19132] [--java-port 25565]
-O <nome> (até 30 caracteres) vira <nome>.MCJB.com. Só repassa os pacotes: a
-conversão Bedrock->Java é feita no servidor (mod/Geyser do host)."""
-import argparse, asyncio, re
+"""Host MCJB: cria as pastas Java/ e bedrock/, liga os 2 servidores (separados) e
+manda cada comando digitado aqui (setblock, fill, time...) para os dois, para
+os mundos ficarem iguais. Portas padrão: Bedrock UDP 19132, Java TCP 25565.
+Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 caracteres)
+     python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
+Ponha server.jar em Java/ e o bedrock_server em bedrock/ (e aceite o eula.txt)."""
+import argparse, asyncio, os, re, shlex, sys
 
 DOMAIN = ".MCJB.com"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
@@ -75,6 +77,39 @@ async def main(name, bport, jport):
     await asyncio.Event().wait()
 
 
+async def run_servers(name, java_cmd, bedrock_cmd):
+    print(f"Endereço: {host_for(name)}  (Bedrock UDP 19132, Java TCP 25565)")
+    procs = []
+    for folder, cmd in (("Java", java_cmd), ("bedrock", bedrock_cmd)):
+        os.makedirs(folder, exist_ok=True)
+        try:
+            pr = await asyncio.create_subprocess_exec(
+                *shlex.split(cmd), cwd=folder, stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        except OSError as e:
+            print(f"[{folder}] não iniciou ({e}): coloque os arquivos do servidor em {folder}/")
+            continue
+        procs.append(pr)
+        asyncio.ensure_future(show(folder, pr))
+    loop = asyncio.get_running_loop()
+    while procs:
+        line = await loop.run_in_executor(None, sys.stdin.readline)
+        if not line:
+            break
+        for pr in procs:  # mesmo comando nos dois = blocos e mundo iguais
+            if pr.returncode is None:
+                pr.stdin.write(line.encode())
+                await pr.stdin.drain()
+    for pr in procs:
+        if pr.returncode is None:
+            pr.terminate()
+
+
+async def show(tag, pr):
+    async for out in pr.stdout:
+        print(f"[{tag}] {out.decode(errors='replace').rstrip()}")
+
+
 if __name__ == "__main__":
     assert host_for("meu-server") == "meu-server.MCJB.com"
     for bad in ("", "a" * 31, "a.b", "-x"):
@@ -84,10 +119,17 @@ if __name__ == "__main__":
             pass
     p = argparse.ArgumentParser()
     p.add_argument("nome")
+    p.add_argument("--proxy", action="store_true")
+    p.add_argument("--java-cmd", default="java -jar server.jar nogui")
+    p.add_argument("--bedrock-cmd", default="./bedrock_server")
     p.add_argument("--bedrock-port", type=int, default=19132)
     p.add_argument("--java-port", type=int, default=25565)
     a = p.parse_args()
     try:
-        asyncio.run(main(a.nome, a.bedrock_port, a.java_port))
+        if a.proxy:
+            asyncio.run(main(a.nome, a.bedrock_port, a.java_port))
+        else:
+            host_for(a.nome)
+            asyncio.run(run_servers(a.nome, a.java_cmd, a.bedrock_cmd))
     except (ValueError, KeyboardInterrupt) as e:
         print(e)
