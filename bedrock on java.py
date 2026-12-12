@@ -4,8 +4,9 @@ manda cada comando digitado aqui (setblock, fill, time...) para os dois, para
 os mundos ficarem iguais. Portas padrão: Bedrock UDP 19132, Java TCP 25565.
 Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 caracteres)
      python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
-Ponha server.jar em Java/ e o bedrock_server em bedrock/ (e aceite o eula.txt)."""
-import argparse, asyncio, os, re, shlex, sys
+Baixa sozinho o server.jar (Java/) e o bedrock_server (bedrock/). Use --aceito-eula
+para aceitar o EULA da Mojang (https://aka.ms/MinecraftEULA)."""
+import argparse, asyncio, json, os, platform, re, shlex, sys, urllib.request, zipfile
 
 DOMAIN = ".MCJB.com"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
@@ -77,6 +78,37 @@ async def main(name, bport, jport):
     await asyncio.Event().wait()
 
 
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    return urllib.request.urlopen(req, timeout=60)
+
+
+def baixar():
+    """Baixa o server.jar (Mojang) e o bedrock_server (minecraft.net) se faltarem."""
+    os.makedirs("Java", exist_ok=True)
+    os.makedirs("bedrock", exist_ok=True)
+    if not os.path.exists("Java/server.jar"):
+        m = json.load(get("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+        ver = next(v for v in m["versions"] if v["id"] == m["latest"]["release"])
+        url = json.load(get(ver["url"]))["downloads"]["server"]["url"]
+        print(f"Baixando Java {ver['id']}...")
+        with open("Java/server.jar", "wb") as f:
+            f.write(get(url).read())
+    exe = "bedrock_server.exe" if os.name == "nt" else "bedrock_server"
+    if not os.path.exists("bedrock/" + exe):
+        kind = "serverBedrockWindows" if os.name == "nt" else "serverBedrockLinux"
+        links = json.load(get("https://net-secondary.web.minecraft-services.net/api/v1.0/download/links"))["result"]["links"]
+        url = next(l["downloadUrl"] for l in links if l["downloadType"] == kind)
+        print(f"Baixando Bedrock {url.rsplit('-', 1)[-1][:-4]}...")
+        with open("bedrock/server.zip", "wb") as f:
+            f.write(get(url).read())
+        with zipfile.ZipFile("bedrock/server.zip") as z:
+            z.extractall("bedrock")  # arquivos oficiais da Mojang
+        os.remove("bedrock/server.zip")
+        if os.name != "nt":
+            os.chmod("bedrock/" + exe, 0o755)
+
+
 async def run_servers(name, java_cmd, bedrock_cmd):
     print(f"Endereço: {host_for(name)}  (Bedrock UDP 19132, Java TCP 25565)")
     procs = []
@@ -87,7 +119,7 @@ async def run_servers(name, java_cmd, bedrock_cmd):
                 *shlex.split(cmd), cwd=folder, stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
         except OSError as e:
-            print(f"[{folder}] não iniciou ({e}): coloque os arquivos do servidor em {folder}/")
+            print(f"[{folder}] não iniciou ({e}): confira os arquivos em {folder}/")
             continue
         procs.append(pr)
         asyncio.ensure_future(show(folder, pr))
@@ -120,6 +152,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("nome")
     p.add_argument("--proxy", action="store_true")
+    p.add_argument("--aceito-eula", action="store_true", help="aceita o EULA da Mojang (eula.txt)")
     p.add_argument("--java-cmd", default="java -jar server.jar nogui")
     p.add_argument("--bedrock-cmd", default="./bedrock_server")
     p.add_argument("--bedrock-port", type=int, default=19132)
@@ -130,6 +163,9 @@ if __name__ == "__main__":
             asyncio.run(main(a.nome, a.bedrock_port, a.java_port))
         else:
             host_for(a.nome)
+            baixar()
+            if a.aceito_eula:
+                open("Java/eula.txt", "w").write("eula=true\n")
             asyncio.run(run_servers(a.nome, a.java_cmd, a.bedrock_cmd))
     except (ValueError, KeyboardInterrupt) as e:
         print(e)
