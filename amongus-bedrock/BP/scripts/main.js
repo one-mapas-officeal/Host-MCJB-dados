@@ -1,4 +1,4 @@
-import { world, system } from "@minecraft/server";
+import { world, system, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus } from "@minecraft/server";
 
 const TASKS_PER = 3; // tarefas por tripulante
 const KILL_CD = 20 * 20; // ticks entre abates do impostor
@@ -41,6 +41,7 @@ function start() {
   );
   const imps = sh.slice(0, nImp).map((p) => p.name).join(", ");
   for (const p of ps) {
+    p.teleport({ x: 0.5, y: 0, z: 0.5 }, { dimension: world.getDimension("overworld") });
     run(p, "gamemode adventure @s");
     run(p, "effect @s resistance 99999 255 true"); // so o impostor mata
     run(p, "effect @s saturation 99999 0 true");
@@ -134,19 +135,9 @@ function vote(p, target) {
   if (g.votes.size >= living().length) endMeeting();
 }
 
-function mapa(p) {
-  const { x, y, z } = p.location;
-  const d = p.dimension;
-  const set = (dx, dz, type) => d.getBlock({ x: Math.floor(x) + dx, y: Math.floor(y), z: Math.floor(z) + dz })?.setType(type);
-  set(2, 0, "minecraft:redstone_block"); // botao de emergencia
-  [[8, 0], [-8, 0], [0, 8], [0, -8], [6, 6], [-6, -6]].forEach(([dx, dz]) => set(dx, dz, "minecraft:gold_block"));
-  p.sendMessage("Mapa de teste criado: 6 blocos de ouro (tarefas) + 1 de redstone (reuniao de emergencia).");
-}
-
 function handle(p, args) {
   const [c, a] = args;
   if (c === "start") return g ? p.sendMessage("§cJa tem partida.") : start();
-  if (c === "mapa") return mapa(p);
   if (c === "stop") return g && endGame("§7Partida cancelada.");
   if (c === "vote") return vote(p, a ?? "skip");
   if (c === "report") {
@@ -155,14 +146,27 @@ function handle(p, args) {
     const near = p.dimension.getEntities({ tags: [BODY_TAG], location: p.location, maxDistance: 6 });
     return near.length ? meeting(p.id, "CORPO REPORTADO") : p.sendMessage("§cNenhum corpo por perto.");
   }
-  p.sendMessage("§e!among start | stop | report | vote <nome|skip> | mapa");
+  p.sendMessage("§e/among start | stop | report | vote <nome|skip>");
 }
 
-world.beforeEvents.chatSend.subscribe((e) => {
-  if (!e.message.startsWith("!among")) return;
-  e.cancel = true;
-  const p = e.sender, args = e.message.trim().split(/\s+/).slice(1);
-  system.run(() => handle(p, args));
+system.beforeEvents.startup.subscribe(({ customCommandRegistry: r }) => {
+  r.registerEnum("among:acao", ["start", "stop", "report", "vote"]);
+  r.registerCommand(
+    {
+      name: "among:among",
+      description: "Among Us: start | stop | report | vote <nome|skip>",
+      permissionLevel: CommandPermissionLevel.Any,
+      cheatsRequired: false,
+      mandatoryParameters: [{ name: "among:acao", type: CustomCommandParamType.Enum }],
+      optionalParameters: [{ name: "nome", type: CustomCommandParamType.String }],
+    },
+    (origin, acao, nome) => {
+      const p = origin.sourceEntity;
+      if (p?.typeId !== "minecraft:player") return { status: CustomCommandStatus.Failure, message: "So jogadores." };
+      system.run(() => handle(p, [acao, nome]));
+      return { status: CustomCommandStatus.Success };
+    }
+  );
 });
 
 // impostor mata batendo
