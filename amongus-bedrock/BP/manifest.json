@@ -1,0 +1,22 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Among Us no Mine",
+    "description": "Among Us em Minecraft Bedrock: impostores, tarefas, reunioes e votacao. Comandos: !among",
+    "uuid": "dbcdf2c6-59a7-4fb0-963b-e3eaeb80c1c6",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 0]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "52252d20-c7c4-4e6e-9295-cebf17ec3255",
+      "entry": "scripts/main.js",
+      "version": [1, 0, 0]
+    }
+  ],
+  "dependencies": [
+    { "module_name": "@minecraft/server", "version": "1.15.0" }
+  ]
+}
