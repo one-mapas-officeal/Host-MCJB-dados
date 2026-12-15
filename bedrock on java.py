@@ -4,12 +4,12 @@ manda cada comando digitado aqui (setblock, fill, time...) para os dois, para
 os mundos ficarem iguais. Portas padrão: Bedrock UDP 19132, Java TCP 25565.
 Tradutor próprio (ponte): instala o pack "MCJB Ponte" no Bedrock. Quem entra pelo
 Bedrock aparece no Java como .Nome: entrada/saída, chat e blocos que ele coloca ou
-quebra vão para o Java; o chat e a entrada/saída do Java vão para o Bedrock.
+quebra vão para o Java (o mundo Bedrock ganha as "APIs Beta" para o chat); o chat e a entrada/saída do Java vão para o Bedrock.
 Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 caracteres)
      python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
 Baixa sozinho o server.jar (Java/) e o bedrock_server (bedrock/). Use --aceito-eula
 para aceitar o EULA da Mojang (https://aka.ms/MinecraftEULA)."""
-import argparse, asyncio, json, os, platform, re, shlex, sys, urllib.request, zipfile
+import argparse, asyncio, json, os, platform, re, shlex, struct, subprocess, sys, urllib.request, zipfile
 
 DOMAIN = ".MCJB.com"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
@@ -126,7 +126,9 @@ def set_props(path, props):
 
 
 # ---------- Tradutor próprio: ponte Bedrock <-> Java ----------
-PONTE_VERSAO = [1, 0, 0]
+PONTE_VERSAO = [1, 1, 0]
+# shortcut: versão beta presa ao Bedrock 1.26.70; quando o Bedrock atualizar, trocar aqui
+PONTE_BETA = "2.13.0-beta"
 PONTE_MANIFEST = {
     "format_version": 2,
     "header": {"name": "MCJB Ponte", "description": "Tradutor Bedrock-Java da Host MCJB",
@@ -134,7 +136,7 @@ PONTE_MANIFEST = {
                "min_engine_version": [1, 21, 0]},
     "modules": [{"type": "script", "language": "javascript", "entry": "scripts/main.js",
                  "uuid": "f95a4655-ca57-45cb-93dd-b2a4d5d4e211", "version": PONTE_VERSAO}],
-    "dependencies": [{"module_name": "@minecraft/server", "version": "1.16.0"}],
+    "dependencies": [{"module_name": "@minecraft/server", "version": PONTE_BETA}],
 }
 PONTE_JS = r"""import { world, system } from "@minecraft/server";
 const send = (o) => console.warn("MCJB|" + JSON.stringify(o));
@@ -142,8 +144,7 @@ world.afterEvents.playerSpawn.subscribe((e) => {
   if (e.initialSpawn) send({ t: "join", n: e.player.name });
 });
 world.afterEvents.playerLeave.subscribe((e) => send({ t: "leave", n: e.playerName }));
-if (world.afterEvents.chatSend) // o chat só existe nas versões com APIs beta
-  world.afterEvents.chatSend.subscribe((e) => send({ t: "chat", n: e.sender.name, m: e.message }));
+world.afterEvents.chatSend.subscribe((e) => send({ t: "chat", n: e.sender.name, m: e.message }));
 const bloco = (dim, l, b) => send({ t: "set", d: dim.id, x: l.x, y: l.y, z: l.z, b });
 world.afterEvents.playerPlaceBlock.subscribe((e) => bloco(e.dimension, e.block.location, e.block.typeId));
 world.afterEvents.playerBreakBlock.subscribe((e) => bloco(e.dimension, e.block.location, "minecraft:air"));
@@ -207,6 +208,96 @@ def java_para_bedrock(linha):
     return []
 
 
+# NBT little-endian (level.dat do Bedrock): (tipo, valor); compound = lista de (nome, tipo, valor)
+_NUM = {1: "b", 2: "h", 3: "i", 4: "q", 5: "f", 6: "d"}
+
+
+def nbt_ler(buf, pos, tipo):
+    if tipo in _NUM:
+        f = "<" + _NUM[tipo]
+        return struct.unpack_from(f, buf, pos)[0], pos + struct.calcsize(f)
+    if tipo == 8:
+        n = struct.unpack_from("<H", buf, pos)[0]
+        return buf[pos + 2:pos + 2 + n].decode("utf-8", "surrogateescape"), pos + 2 + n
+    if tipo in (7, 11, 12):
+        n = struct.unpack_from("<i", buf, pos)[0]
+        f = "<%d%s" % (n, {7: "b", 11: "i", 12: "q"}[tipo])
+        return list(struct.unpack_from(f, buf, pos + 4)), pos + 4 + struct.calcsize(f)
+    if tipo == 9:
+        sub, n = struct.unpack_from("<bi", buf, pos)
+        pos, itens = pos + 5, []
+        for _ in range(n):
+            v, pos = nbt_ler(buf, pos, sub)
+            itens.append(v)
+        return (sub, itens), pos
+    if tipo == 10:
+        campos = []
+        while (t := buf[pos]) != 0:
+            nome, pos = nbt_ler(buf, pos + 1, 8)
+            v, pos = nbt_ler(buf, pos, t)
+            campos.append([nome, t, v])
+        return campos, pos + 1
+    raise ValueError(f"tipo NBT desconhecido {tipo}")
+
+
+def nbt_escrever(tipo, v):
+    if tipo in _NUM:
+        return struct.pack("<" + _NUM[tipo], v)
+    if tipo == 8:
+        b = v.encode("utf-8", "surrogateescape")
+        return struct.pack("<H", len(b)) + b
+    if tipo in (7, 11, 12):
+        return struct.pack("<i%d%s" % (len(v), {7: "b", 11: "i", 12: "q"}[tipo]), len(v), *v)
+    if tipo == 9:
+        sub, itens = v
+        return struct.pack("<bi", sub, len(itens)) + b"".join(nbt_escrever(sub, i) for i in itens)
+    if tipo == 10:
+        return b"".join(bytes([t]) + nbt_escrever(8, n) + nbt_escrever(t, x) for n, t, x in v) + b"\0"
+    raise ValueError(f"tipo NBT desconhecido {tipo}")
+
+
+def ligar_beta(level_dat):
+    """Liga o experimento "APIs Beta" no mundo (o chat do Bedrock só existe nele).
+    Devolve True se mudou o arquivo."""
+    buf = open(level_dat, "rb").read()
+    versao = struct.unpack_from("<i", buf)[0]
+    nome, _ = nbt_ler(buf, 9, 8)
+    raiz, _ = nbt_ler(buf, 8 + 3 + len(nome.encode()), 10)
+    def campo(comp, n, t, padrao):
+        for c in comp:
+            if c[0] == n:
+                return c
+        comp.append([n, t, padrao])
+        return comp[-1]
+    exp = campo(raiz, "experiments", 10, [])[2]
+    if campo(exp, "gametest", 1, 0)[2] == 1:
+        return False
+    campo(exp, "gametest", 1, 1)[2] = 1
+    campo(exp, "experiments_ever_used", 1, 1)[2] = 1
+    campo(exp, "saved_with_toggled_experiments", 1, 1)[2] = 1
+    corpo = b"\x0a" + nbt_escrever(8, nome) + nbt_escrever(10, raiz)
+    with open(level_dat + ".tmp", "wb") as f:
+        f.write(struct.pack("<ii", versao, len(corpo)) + corpo)
+    os.replace(level_dat + ".tmp", level_dat)  # nunca deixa o mundo pela metade
+    return True
+
+
+def preparar_mundo_bedrock(bedrock_cmd):
+    """Na 1ª vez o Bedrock cria o mundo; depois liga as APIs Beta no level.dat."""
+    props = dict(l.split("=", 1) for l in open("bedrock/server.properties").read().splitlines() if "=" in l)
+    level_dat = f"bedrock/worlds/{props.get('level-name', 'Bedrock level')}/level.dat"
+    if not os.path.exists(level_dat):
+        print("Criando o mundo Bedrock...")
+        pr = subprocess.Popen(shlex.split(bedrock_cmd), cwd="bedrock", stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for linha in pr.stdout:
+            if b"Server started" in linha:
+                break
+        pr.communicate(b"stop\n", timeout=60)
+    if ligar_beta(level_dat):
+        print("APIs Beta ligadas no mundo Bedrock (chat do Bedrock -> Java)")
+
+
 def instalar_ponte():
     pasta = "bedrock/behavior_packs/mcjb_ponte"
     os.makedirs(pasta + "/scripts", exist_ok=True)
@@ -260,6 +351,8 @@ async def show(tag, pr, por_pasta):
     async for out in pr.stdout:
         linha = out.decode(errors="replace").rstrip()
         print(f"[{tag}] {linha}")
+        if "MCJB Ponte" in linha and "invalid version" in linha:
+            print(f"[ponte] AVISO: o Bedrock não aceita a versão {PONTE_BETA}; atualize PONTE_BETA no .py")
         alvo = por_pasta.get(outro)
         for cmd in traduz(linha):
             if alvo and alvo.returncode is None:
@@ -300,6 +393,7 @@ if __name__ == "__main__":
                 open("Java/eula.txt", "w").write("eula=true\n")
             set_props("Java/server.properties", {"server-port": a.java_port, "max-players": a.max_players})
             instalar_ponte()
+            preparar_mundo_bedrock(a.bedrock_cmd)
             set_props("bedrock/server.properties", {"server-port": a.bedrock_port,
                       "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
             print(f"Java TCP {a.java_port} · Bedrock UDP {a.bedrock_port}")
