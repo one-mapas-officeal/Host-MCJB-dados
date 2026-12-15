@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Servidores | Host MCJB</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <a href="index.html">Início</a><a href="index.html#pedir">Pedir mundo/servidor</a><a href="servidores.html">Servidores</a>
+  <a href="configurar.html">Configurar</a><a href="https://discord.com/invite/hyJArcw3uK">Discord</a>
+</nav>
+<header>
+  <h1>Servidores <span>hospedados</span></h1>
+  <p>Tudo o que a Host MCJB hospeda, com status ao vivo.</p>
+</header>
+<section><h2>💻 Java <small>(porta 25565)</small></h2><div class="grid" id="java"></div></section>
+<section><h2>📱 Bedrock <small>(porta 19132)</small></h2><div class="grid" id="bedrock"></div></section>
+<footer>Status via api.mcsrvstat.us · © Host MCJB | sempre on</footer>
+<script>
+// Cadastre aqui os servidores hospedados. edicao: "java" ou "bedrock".
+// Exemplo: { nome: "Lobby", endereco: "lobby.MCJB.com", edicao: "java" },
+const SERVIDORES = [
+];
+
+for (const ed of ["java", "bedrock"]) {
+  const box = document.getElementById(ed);
+  const lista = SERVIDORES.filter(s => s.edicao === ed);
+  if (!lista.length) box.innerHTML = '<p class="card">Nenhum servidor cadastrado ainda.</p>';
+  for (const s of lista) {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = "<h3></h3><p class=addr></p><p class=st>Verificando…</p>";
+    card.querySelector("h3").textContent = s.nome;
+    card.querySelector(".addr").textContent = s.endereco;
+    box.append(card);
+    const st = card.querySelector(".st");
+    fetch(`https://api.mcsrvstat.us/${ed === "bedrock" ? "bedrock/" : ""}3/${encodeURIComponent(s.endereco)}`)
+      .then(r => r.json())
+      .then(d => {
+        st.className = "st " + (d.online ? "on" : "off");
+        st.textContent = d.online
+          ? `🟢 Online · ${d.players?.online ?? 0}/${d.players?.max ?? "?"} jogadores · ${d.version ?? ""}`
+          : "🔴 Offline";
+      })
+      .catch(() => st.textContent = "Status indisponível");
+  }
+}
+</script>
+</body>
+</html>
