@@ -19,8 +19,7 @@
   <form id="cfg" class="card">
     <label>Nome <small>(até 30 caracteres: vira nome.MCJB.com)</small>
       <input name="nome" required maxlength="30" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?"></label>
-    <label>Edição
-      <select name="edicao"><option>Java</option><option>Bedrock</option><option>Java + Bedrock</option></select></label>
+    <p>Edição: <b>Java + Bedrock</b> <small>(sempre os dois)</small></p>
     <label>Mensagem do servidor (MOTD) <input name="motd" maxlength="60" value="Host MCJB | sempre on"></label>
     <label>Modo de jogo
       <select name="gamemode"><option value="survival">Sobrevivência</option><option value="creative">Criativo</option><option value="adventure">Aventura</option></select></label>
@@ -28,7 +27,7 @@
       <select name="difficulty"><option value="peaceful">Pacífico</option><option value="easy">Fácil</option><option value="normal" selected>Normal</option><option value="hard">Difícil</option></select></label>
     <label>Máximo de jogadores <input name="max" type="number" min="1" max="100" value="10"></label>
     <label>Seed do mundo <small>(opcional)</small><input name="seed" maxlength="40"></label>
-    <label class="check"><input type="checkbox" name="pvp" checked> PvP ligado <small>(só Java)</small></label>
+    <label class="check"><input type="checkbox" name="pvp" checked> PvP ligado <small>(só no Java)</small></label>
     <label class="check"><input type="checkbox" name="lista"> Só jogadores da lista (whitelist)</label>
     <label class="check"><input type="checkbox" name="mod" checked> Mod Bedrock no Java (jogadores Bedrock entram no Java)</label>
     <button class="btn">Gerar configuração</button>
@@ -50,8 +49,8 @@ cfg.onsubmit = e => {
   const f = cfg.elements, d = {};
   for (const el of f) if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value.replace(/[\r\n]/g, " ");
   localStorage.setItem("mcjb-cfg", JSON.stringify(d));
-  let t = `⚙️ Configuração Host MCJB\nServidor: ${d.nome}.MCJB.com (${d.edicao})\nMod Bedrock no Java: ${d.mod ? "sim" : "não"}\n`;
-  if (d.edicao !== "Bedrock") t += `
+  let t = `⚙️ Configuração Host MCJB\nServidor: ${d.nome}.MCJB.com (Java + Bedrock)\nMod Bedrock no Java: ${d.mod ? "sim" : "não"}\n`;
+  t += `
 # Java: server.properties
 server-port=25565
 motd=${d.motd}
@@ -62,7 +61,7 @@ pvp=${d.pvp}
 white-list=${d.lista}
 level-seed=${d.seed}
 `;
-  if (d.edicao !== "Java") t += `
+  t += `
 # Bedrock: server.properties
 server-port=19132
 server-name=${d.motd}
