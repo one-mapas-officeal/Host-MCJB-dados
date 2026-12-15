@@ -109,8 +109,21 @@ def baixar():
             os.chmod("bedrock/" + exe, 0o755)
 
 
+def set_props(path, props):
+    """Troca (ou adiciona) chaves no server.properties."""
+    linhas = open(path).read().splitlines() if os.path.exists(path) else []
+    for k, v in props.items():
+        for i, l in enumerate(linhas):
+            if l.startswith(k + "="):
+                linhas[i] = f"{k}={v}"
+                break
+        else:
+            linhas.append(f"{k}={v}")
+    open(path, "w").write("\n".join(linhas) + "\n")
+
+
 async def run_servers(name, java_cmd, bedrock_cmd):
-    print(f"Endereço: {host_for(name)}  (Bedrock UDP 19132, Java TCP 25565)")
+    print(f"Endereço: {host_for(name)}")
     procs = []
     for folder, cmd in (("Java", java_cmd), ("bedrock", bedrock_cmd)):
         os.makedirs(folder, exist_ok=True)
@@ -132,9 +145,13 @@ async def run_servers(name, java_cmd, bedrock_cmd):
             if pr.returncode is None:
                 pr.stdin.write(line.encode())
                 await pr.stdin.drain()
-    for pr in procs:
+    for pr in procs:  # "stop" salva o mundo antes de fechar
         if pr.returncode is None:
-            pr.terminate()
+            try:
+                pr.stdin.write(b"stop\n")
+                await asyncio.wait_for(pr.wait(), 30)
+            except (OSError, asyncio.TimeoutError):
+                pr.terminate()
 
 
 async def show(tag, pr):
@@ -157,6 +174,7 @@ if __name__ == "__main__":
     p.add_argument("--bedrock-cmd", default="./bedrock_server")
     p.add_argument("--bedrock-port", type=int, default=19132)
     p.add_argument("--java-port", type=int, default=25565)
+    p.add_argument("--max-players", type=int, default=10)
     a = p.parse_args()
     try:
         if a.proxy:
@@ -166,6 +184,10 @@ if __name__ == "__main__":
             baixar()
             if a.aceito_eula:
                 open("Java/eula.txt", "w").write("eula=true\n")
+            set_props("Java/server.properties", {"server-port": a.java_port, "max-players": a.max_players})
+            set_props("bedrock/server.properties", {"server-port": a.bedrock_port,
+                      "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
+            print(f"Java TCP {a.java_port} · Bedrock UDP {a.bedrock_port}")
             asyncio.run(run_servers(a.nome, a.java_cmd, a.bedrock_cmd))
     except (ValueError, KeyboardInterrupt) as e:
         print(e)
