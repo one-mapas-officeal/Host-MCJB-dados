@@ -10,7 +10,7 @@ Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 carac
      python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
 Baixa sozinho o Paper (Java/paper.jar, versão estável mais nova) e o bedrock_server (bedrock/). Use --aceito-eula
 para aceitar o EULA da Mojang (https://aka.ms/MinecraftEULA)."""
-import argparse, asyncio, base64, json, os, platform, re, shlex, struct, subprocess, sys, urllib.request, zipfile
+import argparse, asyncio, base64, json, os, platform, random, re, shlex, struct, subprocess, sys, urllib.request, zipfile
 
 DOMAIN = ".MCJB.com"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
@@ -130,9 +130,9 @@ def set_props(path, props):
 
 
 # ---------- Tradutor próprio: ponte Bedrock <-> Java ----------
-PONTE_VERSAO = [1, 3, 0]  # mesma versão do plugin Java (ponte-java/plugin.yml)
+PONTE_VERSAO = [1, 4, 0]  # mesma versão do plugin Java (ponte-java/plugin.yml)
 # plugin MCJBPonte compilado (fonte em ponte-java/, gerado por ponte-java/build.py)
-PONTE_JAR = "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"
+PONTE_JAR = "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"
 # pacote de texturas dos blocos novos no Java (servido pelo site; gerado por ponte-java/build.py)
 PACOTE_URL = "https://one-mapas-officeal.github.io/Host-MCJB-dados/mcjb-blocos.zip"
 PACOTE_SHA1 = "d71672ec6df7a5754c0418a531f035138f4cd262"
@@ -147,26 +147,123 @@ PONTE_MANIFEST = {
                  "uuid": "f95a4655-ca57-45cb-93dd-b2a4d5d4e211", "version": PONTE_VERSAO}],
     "dependencies": [{"module_name": "@minecraft/server", "version": PONTE_BETA}],
 }
-PONTE_JS = r"""import { world, system } from "@minecraft/server";
+PONTE_JS = r"""import { world, system, BlockPermutation, DisplaySlotId } from "@minecraft/server";
 const send = (o) => console.warn("MCJB|" + JSON.stringify(o));
+const k = (l) => ({ x: Math.floor(l.x), y: Math.floor(l.y), z: Math.floor(l.z) });
+
+// ---- blocos: manda o bloco como está (tipo + estados) ----
+function enviar(dim, l) {
+  let b;
+  try { b = dim.getBlock(l); } catch { return; }
+  if (!b) return;
+  send({ t: "set", d: dim.id, ...k(l), b: b.typeId, e: b.permutation.getAllStates() });
+}
+// porta, planta alta e cama ocupam 2 blocos: manda os dois
+function parceiros(l, estados) {
+  const r = [k(l)];
+  if (estados.upper_block_bit !== undefined) r.push({ ...k(l), y: k(l).y + (estados.upper_block_bit ? -1 : 1) });
+  if (estados.head_piece_bit !== undefined && estados.direction !== undefined) {
+    const [dx, dz] = [[0, 1], [-1, 0], [0, -1], [1, 0]][estados.direction];
+    const s = estados.head_piece_bit ? -1 : 1;
+    r.push({ ...k(l), x: k(l).x + dx * s, z: k(l).z + dz * s });
+  }
+  return r;
+}
+const depois = (dim, ls, ticks = 1) => system.runTimeout(() => ls.forEach((l) => enviar(dim, l)), ticks);
+world.afterEvents.playerPlaceBlock.subscribe((e) =>
+  depois(e.dimension, parceiros(e.block.location, e.block.permutation.getAllStates())));
+world.afterEvents.playerBreakBlock.subscribe((e) => {
+  send({ t: "set", d: e.dimension.id, ...k(e.block.location), b: "minecraft:air", e: {} });
+  depois(e.dimension, parceiros(e.block.location, e.brokenBlockPermutation.getAllStates()));
+});
+world.afterEvents.playerInteractWithBlock.subscribe((e) => {  // porta, alavanca, botão, repetidor...
+  const ls = parceiros(e.block.location, e.block.permutation.getAllStates());
+  depois(e.block.dimension, ls, 1);
+  depois(e.block.dimension, ls, 32);  // o botão volta sozinho
+});
+world.afterEvents.blockExplode.subscribe((e) =>
+  send({ t: "set", d: e.dimension.id, ...k(e.block.location), b: "minecraft:air", e: {} }));
+world.afterEvents.pistonActivate.subscribe((e) => {
+  const dim = e.dimension, p = k(e.piston.block.location);
+  const presos = e.piston.getAttachedBlocksLocations().map(k);
+  system.runTimeout(() => {
+    const vizinhos = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    let dir = [0, 0, 0];
+    for (const [dx, dy, dz] of vizinhos) {  // a cabeça do pistão mostra para onde ele aponta
+      const b = dim.getBlock({ x: p.x + dx, y: p.y + dy, z: p.z + dz });
+      if (b && b.typeId.includes("piston_arm_collision")) dir = [dx, dy, dz];
+    }
+    const s = e.isExpanding ? 1 : -1, ls = [p, { x: p.x + dir[0], y: p.y + dir[1], z: p.z + dir[2] }];
+    for (const l of presos) ls.push(l, { x: l.x + dir[0] * s, y: l.y + dir[1] * s, z: l.z + dir[2] * s });
+    ls.forEach((l) => enviar(dim, l));
+  }, 3);
+});
+
+// ---- blocos vindos do Java; área não carregada fica na fila ----
+const fila = [];
+function colocar(d) {
+  const dim = world.getDimension(d.d);
+  let b;
+  try { b = dim.getBlock(d); } catch { }
+  if (!b) { if (fila.length < 20000) fila.push(d); return; }
+  let perm;
+  try { perm = BlockPermutation.resolve(d.b); } catch { return; }  // bloco que não existe aqui
+  for (const [n, v] of d.e || []) {
+    try { perm = perm.withState(n, v); } catch { }  // estado que este bloco não tem
+  }
+  try { b.setPermutation(perm); } catch { }
+}
+system.runInterval(() => fila.splice(0, fila.length).forEach(colocar), 40);
+
+// ---- jogadores: corpo, posição, lista ----
+const ultimo = new Map(), corpos = new Map();
+system.runInterval(() => {
+  for (const p of world.getAllPlayers()) {
+    const l = p.location, r = p.getRotation();
+    const pos = { x: +l.x.toFixed(2), y: +l.y.toFixed(2), z: +l.z.toFixed(2), yaw: Math.round(r.y), pitch: Math.round(r.x) };
+    const chave = p.dimension.id + JSON.stringify(pos);
+    if (ultimo.get(p.name) === chave) continue;
+    ultimo.set(p.name, chave);
+    send({ t: "pos", n: p.name, d: p.dimension.id, ...pos });
+  }
+}, 2);
+function corpo(d) {  // jogador do Java aparece no Bedrock como NPC com o nome dele
+  const dim = world.getDimension(d.d);
+  let c = corpos.get(d.n);
+  if (c && (!c.isValid || c.dimension.id !== dim.id)) { try { c.remove(); } catch { } c = undefined; }
+  if (!c) {
+    try { c = dim.spawnEntity("minecraft:npc", d); } catch { return; }
+    c.nameTag = d.n;
+    c.addTag("mcjb_corpo");
+    corpos.set(d.n, c);
+  }
+  try { c.teleport(d, { rotation: { x: d.pitch, y: d.yaw } }); } catch { }
+}
+function tirarCorpo(n) { try { corpos.get(n)?.remove(); } catch { } corpos.delete(n); }
+world.afterEvents.entityLoad.subscribe((e) => {  // corpo velho de antes de reiniciar
+  if (e.entity.hasTag("mcjb_corpo") && ![...corpos.values()].includes(e.entity)) e.entity.remove();
+});
+let lista; // scoreboard não pode ser lido na execução inicial
+world.afterEvents.worldLoad.subscribe(() => {
+  lista = world.scoreboard.getObjective("mcjb_java") ?? world.scoreboard.addObjective("mcjb_java", "§aNo Java");
+  lista.getParticipants().forEach((p) => lista.removeParticipant(p));
+  world.scoreboard.setObjectiveAtDisplaySlot(DisplaySlotId.Sidebar, { objective: lista });
+});
+
 world.afterEvents.playerSpawn.subscribe((e) => {
   if (e.initialSpawn) send({ t: "join", n: e.player.name });
 });
-world.afterEvents.playerLeave.subscribe((e) => send({ t: "leave", n: e.playerName }));
+world.afterEvents.playerLeave.subscribe((e) => { ultimo.delete(e.playerName); send({ t: "leave", n: e.playerName }); });
 world.afterEvents.chatSend.subscribe((e) => send({ t: "chat", n: e.sender.name, m: e.message }));
-const bloco = (dim, l, b) => send({ t: "set", d: dim.id, x: l.x, y: l.y, z: l.z, b });
-world.afterEvents.playerPlaceBlock.subscribe((e) => bloco(e.dimension, e.block.location, e.block.typeId));
-world.afterEvents.playerBreakBlock.subscribe((e) => bloco(e.dimension, e.block.location, "minecraft:air"));
+
 system.afterEvents.scriptEventReceive.subscribe((e) => {
   if (!e.id.startsWith("mcjb:")) return;
   const d = JSON.parse(e.message);
   if (e.id === "mcjb:chat") world.sendMessage(`§a[Java]§r <${d.n}> ${d.m}`);
-  if (e.id === "mcjb:join") world.sendMessage(`§e${d.n} entrou pelo Java`);
-  if (e.id === "mcjb:leave") world.sendMessage(`§e${d.n} saiu do Java`);
-  if (e.id === "mcjb:set") {
-    try { world.getDimension(d.d).setBlockType({ x: d.x, y: d.y, z: d.z }, d.b); }
-    catch { } // chunk não carregado ou bloco que não existe no Bedrock
-  }
+  if (e.id === "mcjb:join") { world.sendMessage(`§e${d.n} entrou pelo Java`); lista?.setScore(d.n, 0); }
+  if (e.id === "mcjb:leave") { world.sendMessage(`§e${d.n} saiu do Java`); lista?.removeParticipant(d.n); tirarCorpo(d.n); }
+  if (e.id === "mcjb:set") colocar(d);
+  if (e.id === "mcjb:pos") corpo(d);
 });
 send({ t: "pronto" });
 """
@@ -351,6 +448,87 @@ def bedrock_para_java_bloco(bloco):
     return bloco
 
 
+# ---------- Estados dos blocos (direção, metade, aberto...) ----------
+DIR4 = {"south": 0, "west": 1, "north": 2, "east": 3}  # "direction" do Bedrock
+ESCADA = {"east": 0, "west": 1, "south": 2, "north": 3}  # "weirdo_direction" do Bedrock
+FACE6 = {"down": 0, "up": 1, "north": 2, "south": 3, "west": 4, "east": 5}
+TRILHO = ["north_south", "east_west", "ascending_east", "ascending_west", "ascending_north",
+          "ascending_south", "south_east", "south_west", "north_west", "north_east"]
+EIXOS = {"x", "y", "z"}
+# Java "chave" -> estado do Bedrock: (nome, função valor do Java -> valor do Bedrock)
+_INT = lambda d=0: (lambda v: int(v) + d)
+_SIM = lambda sim: (lambda v: v == sim)
+JAVA_ESTADOS = {
+    "half": [("upside_down_bit", lambda v: {"top": True, "bottom": False}[v]),
+             ("upper_block_bit", lambda v: {"upper": True, "lower": False}[v])],
+    "type": [("minecraft:vertical_half", lambda v: {"top": "top", "bottom": "bottom"}[v])],
+    "axis": [("pillar_axis", lambda v: v if v in EIXOS else None)],
+    "open": [("open_bit", _SIM("true"))], "hinge": [("door_hinge_bit", _SIM("right"))],
+    "rotation": [("ground_sign_direction", _INT())], "shape": [("rail_direction", TRILHO.index)],
+    "age": [("growth", _INT()), ("age", _INT())], "persistent": [("persistent_bit", _SIM("true"))],
+    "in_wall": [("in_wall_bit", _SIM("true"))], "power": [("redstone_signal", _INT())],
+    "delay": [("repeater_delay", _INT(-1))], "mode": [("output_subtract_bit", _SIM("subtract"))],
+    "part": [("head_piece_bit", _SIM("head"))], "candles": [("candles", _INT(-1))],
+    "lit": [("lit", _SIM("true"))], "hanging": [("hanging", _SIM("true"))], "level": [("liquid_depth", _INT())],
+    "layers": [("height", _INT(-1))], "eye": [("end_portal_eye_bit", _SIM("true"))],
+}
+
+
+def estados_java_para_bedrock(estado):
+    """"facing=north,half=top" -> [[estado do Bedrock, valor], ...]; o script tenta cada um."""
+    e = []
+    for par in filter(None, estado.split(",")):
+        chave, _, v = par.partition("=")
+        if chave == "facing":
+            e += [["minecraft:cardinal_direction", v], ["minecraft:facing_direction", v]]
+            if v in ESCADA:
+                e += [["weirdo_direction", ESCADA[v]], ["direction", DIR4[v]]]
+            if v in FACE6:
+                e.append(["facing_direction", FACE6[v]])
+        for nome, f in JAVA_ESTADOS.get(chave, []):
+            try:
+                if (valor := f(v)) is not None:
+                    e.append([nome, valor])
+            except (KeyError, ValueError):
+                pass  # valor que o Bedrock não tem
+    return e
+
+
+def estados_bedrock_para_java(estados):
+    """{"weirdo_direction": 2, ...} -> ["facing=south", ...]; o plugin tenta cada um."""
+    inv = {"weirdo_direction": {v: k for k, v in ESCADA.items()}, "direction": {v: k for k, v in DIR4.items()},
+           "facing_direction": {v: k for k, v in FACE6.items()}}
+    p = []
+    for nome, v in (estados or {}).items():
+        if not isinstance(v, (bool, int, str)) or not re.fullmatch(r"[a-z0-9_:]+", nome):
+            continue
+        if nome in ("minecraft:cardinal_direction", "minecraft:facing_direction") and v in FACE6:
+            p.append(f"facing={v}")
+        elif nome in inv and v in inv[nome]:
+            p.append(f"facing={inv[nome][v]}")
+        elif nome == "rail_direction" and isinstance(v, int) and 0 <= v < len(TRILHO):
+            p.append(f"shape={TRILHO[v]}")
+        elif nome == "minecraft:vertical_half" and v in ("top", "bottom"):
+            p.append(f"type={v}")
+        elif nome == "pillar_axis" and v in EIXOS:
+            p.append(f"axis={v}")
+        else:
+            for chave, lista in JAVA_ESTADOS.items():
+                for n2, _ in lista:
+                    if n2 != nome:
+                        continue
+                    if isinstance(v, bool):  # bits: acha o valor do Java que dá esse bit
+                        java = {"half": "top" if nome == "upside_down_bit" else "upper", "hinge": "right",
+                                "mode": "subtract", "part": "head"}.get(chave, "true")
+                        nao = {"top": "bottom", "upper": "lower", "right": "left", "subtract": "compare",
+                               "head": "foot", "true": "false"}[java]
+                        p.append(f"{chave}={java if v else nao}")
+                    elif isinstance(v, int):
+                        d = {"delay": 1, "candles": 1, "layers": 1}.get(chave, 0)
+                        p.append(f"{chave}={v + d}")
+    return [x for x in p if re.fullmatch(r"[a-z_]+=[a-z0-9_]+", x)]
+
+
 def limpo(texto, maximo=256):  # sem quebra de linha: cada linha no stdin é um comando
     return re.sub(r"[\x00-\x1f\x7f]", "", str(texto))[:maximo]
 
@@ -372,15 +550,21 @@ def bedrock_para_java(linha):
         ev = json.loads(linha.split("MCJB|", 1)[1])
         t, n = ev.get("t"), nome_java(ev.get("n", ""))
         if t == "join":
-            return [tellraw(f"{n} entrou pelo Bedrock", "yellow")]
+            return [tellraw(f"{n} entrou pelo Bedrock", "yellow"), f"mcjb entra {n}"]
         if t == "leave":
-            return [tellraw(f"{n} saiu do Bedrock", "yellow")]
+            return [tellraw(f"{n} saiu do Bedrock", "yellow"), f"mcjb sai {n}"]
+        if t == "pos" and ev.get("d") in DIM_JAVA:
+            x, y, z, yaw, pitch = (float(ev[k]) for k in ("x", "y", "z", "yaw", "pitch"))
+            return [f"mcjb pos {n} {DIM_JAVA[ev['d']]} {x:.2f} {y:.2f} {z:.2f} {yaw:.0f} {pitch:.0f}"]
         if t == "chat":
             return [tellraw(f"<{n}> {ev['m']}")]
         if t == "set" and ev.get("d") in DIM_JAVA and BLOCO_RE.fullmatch(ev.get("b", "")):
             x, y, z = (int(ev[k]) for k in "xyz")
             bloco = bedrock_para_java_bloco(ev["b"])  # vem da tabela: nome e estado do Java
-            return [f"execute in {DIM_JAVA[ev['d']]} run setblock {x} {y} {z} {bloco}"] if bloco else []
+            if not bloco:
+                return []
+            extra = ",".join(estados_bedrock_para_java(ev.get("e"))) or "-"
+            return [f"mcjb set {DIM_JAVA[ev['d']]} {x} {y} {z} {bloco} {extra}"]
     except (ValueError, KeyError, TypeError):
         pass  # linha estranha: ignora em vez de mandar lixo para o Java
     return []
@@ -398,8 +582,12 @@ def java_para_bedrock(linha):
                 bloco = ev["b"] if ev.get("c") and ev["b"] in NOVO_PARA_NOTA else java_para_bedrock_bloco(ev["b"], estado)
                 if not bloco:
                     return []
-                d = {"d": ev["d"], "x": int(ev["x"]), "y": int(ev["y"]), "z": int(ev["z"]), "b": bloco}
-                return ["scriptevent mcjb:set " + json.dumps(d)]
+                d = {"d": ev["d"], "x": int(ev["x"]), "y": int(ev["y"]), "z": int(ev["z"]), "b": bloco,
+                     "e": estados_java_para_bedrock(estado)}
+                return ["scriptevent mcjb:set " + json.dumps(d, separators=(",", ":"))]
+            if ev.get("t") == "pos" and ev.get("d") in DIM_BEDROCK and re.fullmatch(r"[A-Za-z0-9_]{1,16}", ev.get("n", "")):
+                d = {"n": ev["n"], "d": ev["d"], **{k: round(float(ev[k]), 2) for k in ("x", "y", "z", "yaw", "pitch")}}
+                return ["scriptevent mcjb:pos " + json.dumps(d, separators=(",", ":"))]
         except (ValueError, KeyError, TypeError):
             pass
         return []
@@ -487,6 +675,23 @@ def ligar_beta(level_dat):
     return True
 
 
+def ler_props(caminho):
+    if not os.path.exists(caminho):
+        return {}
+    return dict(l.split("=", 1) for l in open(caminho).read().splitlines() if "=" in l and not l.startswith("#"))
+
+
+def mesma_seed():
+    """Mundos novos: a mesma seed nos dois. Desde a 1.18 o terreno fica bem parecido (não idêntico)."""
+    level = ler_props("bedrock/server.properties").get("level-name", "Bedrock level")
+    if os.path.exists(f"bedrock/worlds/{level}/level.dat") or os.path.isdir("Java/world"):
+        return
+    seed = ler_props("Java/server.properties").get("level-seed") or str(random.randint(-2**63, 2**63 - 1))
+    set_props("Java/server.properties", {"level-seed": seed})
+    set_props("bedrock/server.properties", {"level-seed": seed})
+    print(f"Seed dos dois mundos: {seed}")
+
+
 def preparar_mundo_bedrock(bedrock_cmd):
     """Na 1ª vez o Bedrock cria o mundo; depois liga as APIs Beta no level.dat."""
     props = dict(l.split("=", 1) for l in open("bedrock/server.properties").read().splitlines() if "=" in l)
@@ -564,7 +769,8 @@ async def show(tag, pr, por_pasta):
     traduz, outro = (bedrock_para_java, "Java") if tag == "bedrock" else (java_para_bedrock, "bedrock")
     async for out in pr.stdout:
         linha = out.decode(errors="replace").rstrip()
-        print(f"[{tag}] {linha}")
+        if '"t":"pos"' not in linha:  # posição chega 10x por segundo: não polui a tela
+            print(f"[{tag}] {linha}")
         if "MCJB Ponte" in linha and "invalid version" in linha:
             print(f"[ponte] AVISO: o Bedrock não aceita a versão {PONTE_BETA}; atualize PONTE_BETA no .py")
         alvo = por_pasta.get(outro)
@@ -576,22 +782,38 @@ async def show(tag, pr, por_pasta):
 if __name__ == "__main__":
     assert host_for("meu-server") == "meu-server.MCJB.com"
     assert nome_java("Arthur Dev") == ".Arthur_Dev" and nome_java("ArthurDevProMax2026") == ".ArthurDevProMax"
-    assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone"}') \
-        == ["execute in minecraft:the_nether run setblock 1 64 -2 minecraft:stone"]
+    assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone","e":{}}') \
+        == ["mcjb set minecraft:the_nether 1 64 -2 minecraft:stone -"]
+    assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:oak_stairs","e":{"weirdo_direction":2,"upside_down_bit":true}}') \
+        == ["mcjb set minecraft:overworld 1 2 3 minecraft:oak_stairs facing=south,half=top"]
+    assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:wooden_door","e":{"upper_block_bit":false,"open_bit":true,"door_hinge_bit":true,"minecraft:cardinal_direction":"east"}}') \
+        == ["mcjb set minecraft:overworld 1 2 3 minecraft:oak_door half=lower,open=true,hinge=right,facing=east"]
+    assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:stone","e":{"x\\nop":"a b"}}') \
+        == ["mcjb set minecraft:overworld 1 2 3 minecraft:stone -"]
+    assert bedrock_para_java('MCJB|{"t":"pos","n":"Arthur Dev","d":"minecraft:nether","x":1.234,"y":64,"z":-2,"yaw":90.4,"pitch":-10}') \
+        == ["mcjb pos .Arthur_Dev minecraft:the_nether 1.23 64.00 -2.00 90 -10"]
+    assert bedrock_para_java('MCJB|{"t":"join","n":"Arthur Dev"}')[1] == "mcjb entra .Arthur_Dev"
     assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"stone\\nop x"}') == []
     assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:web"}') \
-        == ["execute in minecraft:overworld run setblock 1 2 3 minecraft:cobweb"]
+        == ["mcjb set minecraft:overworld 1 2 3 minecraft:cobweb -"]
     assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:element_0"}') \
-        == ["execute in minecraft:overworld run setblock 1 2 3 minecraft:note_block[instrument=harp,note=1,powered=false]"]
+        == ["mcjb set minecraft:overworld 1 2 3 minecraft:note_block[instrument=harp,note=1,powered=false] -"]
     assert "\n" not in bedrock_para_java('MCJB|{"t":"chat","n":"a b","m":"oi\\nop eu"}')[0]
     assert java_para_bedrock("[12:00:00] [Server thread/INFO]: <Steve> olá") == ['scriptevent mcjb:chat {"n": "Steve", "m": "olá"}']
     assert java_para_bedrock("[12:00:00] [Server thread/INFO]: Steve joined the game") == ['scriptevent mcjb:join {"n": "Steve"}']
     assert java_para_bedrock('[12:00:00 INFO]: [MCJBPonte] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":2,"z":3,"b":"minecraft:stone"}') \
-        == ['scriptevent mcjb:set {"d": "minecraft:nether", "x": 1, "y": 2, "z": 3, "b": "minecraft:stone"}']
+        == ['scriptevent mcjb:set {"d":"minecraft:nether","x":1,"y":2,"z":3,"b":"minecraft:stone","e":[]}']
+    assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:oak_stairs","s":"facing=south,half=top,shape=straight,waterlogged=false"}') \
+        == ['scriptevent mcjb:set {"d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:oak_stairs","e":'
+            '[["minecraft:cardinal_direction","south"],["minecraft:facing_direction","south"],["weirdo_direction",2],'
+            '["direction",0],["facing_direction",3],["upside_down_bit",true]]}']
+    assert java_para_bedrock('MCJB|{"t":"pos","n":"Steve","d":"minecraft:overworld","x":1,"y":2,"z":3,"yaw":4,"pitch":5}') \
+        == ['scriptevent mcjb:pos {"n":"Steve","d":"minecraft:overworld","x":1.0,"y":2.0,"z":3.0,"yaw":4.0,"pitch":5.0}']
+    assert java_para_bedrock('MCJB|{"t":"pos","n":"a\\nop","d":"minecraft:overworld","x":1,"y":2,"z":3,"yaw":4,"pitch":5}') == []
     assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"x\\nstop"}') == []
     assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:oak_slab","s":"type=double,waterlogged=false"}') \
-        == ['scriptevent mcjb:set {"d": "minecraft:overworld", "x": 1, "y": 2, "z": 3, "b": "minecraft:oak_double_slab"}']
-    assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:element_9","c":1}')[0].endswith('"minecraft:element_9"}')
+        == ['scriptevent mcjb:set {"d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:oak_double_slab","e":[]}']
+    assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:element_9","c":1}')[0].endswith('"b":"minecraft:element_9","e":[]}')
     assert java_para_bedrock('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"minecraft:stone","s":"a\\nop"}') == []
     for bad in ("", "a" * 31, "a.b", "-x"):
         try:
@@ -617,10 +839,11 @@ if __name__ == "__main__":
             if a.aceito_eula:
                 open("Java/eula.txt", "w").write("eula=true\n")
             set_props("Java/server.properties", {"server-port": a.java_port, "max-players": a.max_players})
+            set_props("bedrock/server.properties", {"server-port": a.bedrock_port,  # antes de criar o mundo
+                      "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
+            mesma_seed()
             instalar_ponte()
             preparar_mundo_bedrock(a.bedrock_cmd)
-            set_props("bedrock/server.properties", {"server-port": a.bedrock_port,
-                      "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
             print(f"Java TCP {a.java_port} · Bedrock UDP {a.bedrock_port}")
             asyncio.run(run_servers(a.nome, a.java_cmd, a.bedrock_cmd))
     except (ValueError, KeyboardInterrupt) as e:
