@@ -1,5 +1,13 @@
 name: MCJBPonte
-version: 1.2.0
+version: 1.3.0
 main: mcjb.ponte.Ponte
 api-version: '26.3'
-description: Ponte Bedrock-Java da Host MCJB (blocos do Java -> Bedrock)
+description: Ponte Bedrock-Java da Host MCJB (blocos, e blocos que só existem no Bedrock)
+commands:
+  mcjbbloco:
+    description: Dá um bloco que só existe no Bedrock
+    usage: /mcjbbloco <nome> [quantidade]
+    permission: mcjb.bloco
+permissions:
+  mcjb.bloco:
+    default: op
