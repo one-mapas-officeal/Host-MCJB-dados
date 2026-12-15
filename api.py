@@ -4,7 +4,8 @@
 GET /api/servers
     Lista os servidores: nome, endereço, portas e se está online.
 GET /api/creat-server?name=X&maxplayerset=N&parceria=0|1&e-mail=E&user-dc=U
-    Cria o servidor em servidores/<name>/ (pastas Java/ e bedrock/) e liga.
+    Cria servidores/<name>/, copia o "bedrock on java.py" para lá e liga
+    (a cópia cria as pastas Java/ e bedrock/ dentro dela).
     parceria=1: paga. Se o servidor passar de 2 GB, recebe UM e-mail de cobrança
     "Ultrapassagem de servidor", R$ 20/mês, e fica com o limite maior.
     parceria=0: nada é cobrado.
@@ -17,7 +18,7 @@ Variáveis de ambiente:
     SMTP_HOST, SMTP_PORT=587, SMTP_USER, SMTP_PASS, SMTP_FROM   envio de e-mail
 Uso: python3 api.py
 """
-import hmac, importlib.util, json, os, re, smtplib, socket, subprocess, sys, threading, time
+import hmac, importlib.util, json, os, re, shutil, smtplib, socket, subprocess, sys, threading, time
 from datetime import date
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,7 +63,10 @@ db = {}
 def iniciar(s):
     pasta = os.path.join(PASTA, s["name"])
     os.makedirs(pasta, exist_ok=True)
-    cmd = [sys.executable, SCRIPT, s["name"], "--java-port", str(s["java_port"]),
+    copia = os.path.join(pasta, os.path.basename(SCRIPT))
+    if not os.path.exists(copia):  # cada servidor roda a sua própria cópia
+        shutil.copy2(SCRIPT, copia)
+    cmd = [sys.executable, copia, s["name"], "--java-port", str(s["java_port"]),
            "--bedrock-port", str(s["bedrock_port"]), "--max-players", str(s["max_players"])]
     if os.environ.get("MCJB_ACEITO_EULA") == "1":
         cmd.append("--aceito-eula")
