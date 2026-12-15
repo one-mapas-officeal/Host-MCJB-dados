@@ -5,42 +5,45 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Host MCJB | sempre on</title>
 <meta name="description" content="Hospedagem de servidores Minecraft 24h, criada do zero, com mods de Bedrock no Java.">
-<style>
-:root{--bg:#0f0524;--card:#1d0b3d;--line:#3b1d73;--ac:#7c5cff;--ac2:#ff5ca8;--tx:#f1ecff;--mut:#b6a8e0}
-*{box-sizing:border-box;margin:0}
-body{font-family:system-ui,sans-serif;background:linear-gradient(160deg,#0f0524,#3a0a5e 60%,#1a0a10);color:var(--tx);line-height:1.6;min-height:100vh}
-a{color:inherit}
-nav{display:flex;gap:1rem;flex-wrap:wrap;justify-content:center;padding:1rem;position:sticky;top:0;background:#0f0524e6;backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
-nav a{text-decoration:none;color:var(--mut)}nav a:hover{color:#fff}
-header{text-align:center;padding:4rem 1rem 3rem}
-h1{font-size:clamp(2rem,6vw,3.5rem)}h1 span{color:var(--ac2)}
-header p{color:var(--mut);max-width:34rem;margin:1rem auto 2rem}
-.btn{display:inline-block;padding:.8rem 1.6rem;border-radius:.6rem;background:var(--ac);color:#fff;text-decoration:none;font-weight:600;margin:.25rem}
-.btn.alt{background:transparent;border:1px solid var(--ac)}
-section{max-width:60rem;margin:0 auto;padding:2.5rem 1rem}
-h2{margin-bottom:1.2rem}
-.grid{display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:.8rem;padding:1.2rem}
-.card h3{margin-bottom:.4rem}.card p,li{color:var(--mut)}
-ol,ul{padding-left:1.3rem}
-.note{border-left:4px solid var(--ac2);padding:.6rem 1rem;background:var(--card);border-radius:.4rem;margin-top:1rem}
-.rules li{margin:.3rem 0}
-footer{text-align:center;color:var(--mut);padding:2rem 1rem;border-top:1px solid var(--line)}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <nav>
-  <a href="#inicio">Início</a><a href="#servicos">O que fazemos</a><a href="#canais">Canais</a>
-  <a href="#mods">Mods</a><a href="#suporte">Suporte</a><a href="#regras">Regras</a>
+  <a href="index.html">Início</a><a href="#pedir">Pedir mundo/servidor</a><a href="servidores.html">Servidores</a>
+  <a href="configurar.html">Configurar</a><a href="#suporte">Suporte</a><a href="#regras">Regras</a>
 </nav>
 
 <header id="inicio">
   <h1>Host MCJB <span>| sempre on</span></h1>
   <p>Criamos o seu servidor de Minecraft do zero, online 24h, sem você configurar nada.</p>
-  
-  <a class="btn" href="https://discord.gg/hyJArcw3uK">Entrar no Discord</a>
-  <a class="btn alt" href="#suporte">Como pedir suporte</a>
+  <a class="btn" href="https://discord.com/invite/hyJArcw3uK">Entrar no Discord</a>
+  <a class="btn alt" href="#pedir">Pedir mundo ou servidor</a>
+  <p><a href="https://discord.com/invite/hyJArcw3uK">discord.gg/hyJArcw3uK</a></p>
 </header>
+
+<section id="pedir">
+  <h2>🌍 Pedir um mundo ou um servidor</h2>
+  <div class="grid">
+    <div class="card"><h3>🌌 Mundo (dimensão só sua)</h3><p>Uma dimensão exclusiva para você dentro do nosso servidor.</p></div>
+    <div class="card"><h3>🖥️ Servidor</h3><p>Um servidor inteiro seu, Java, Bedrock ou os dois, online 24h.</p></div>
+  </div>
+  <form id="pedido" class="card" style="margin-top:1rem">
+    <label>O que você quer?
+      <select name="tipo"><option>Mundo (dimensão só minha)</option><option>Servidor</option></select></label>
+    <label>Edição
+      <select name="edicao"><option>Java</option><option>Bedrock</option><option>Java + Bedrock</option></select></label>
+    <label>Nome <small>(até 30 caracteres: letras, números ou -)</small>
+      <input name="nome" required maxlength="30" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?"></label>
+    <label>Seu usuário do Discord <input name="discord" required maxlength="40"></label>
+    <label>Detalhes <small>(opcional)</small><textarea name="detalhes" rows="3" maxlength="500"></textarea></label>
+    <button class="btn">Gerar pedido</button>
+    <div id="saida" hidden>
+      <pre id="msg"></pre>
+      <p>A mensagem foi copiada. Cole no canal <b>🎫 suporte</b> do Discord.</p>
+      <a class="btn" href="https://discord.com/invite/hyJArcw3uK">Abrir o Discord</a>
+    </div>
+  </form>
+</section>
 
 <section id="servicos">
   <h2>🏗️ O que a gente faz</h2>
@@ -101,5 +104,19 @@ footer{text-align:center;color:var(--mut);padding:2rem 1rem;border-top:1px solid
 </section>
 
 <footer>© Host MCJB | sempre on</footer>
+<script>
+pedido.onsubmit = e => {
+  e.preventDefault();
+  const d = Object.fromEntries(new FormData(pedido));
+  msg.textContent = `📩 Pedido Host MCJB
+Tipo: ${d.tipo}
+Edição: ${d.edicao}
+Nome: ${d.nome} (${d.nome}.MCJB.com)
+Discord: ${d.discord}
+Detalhes: ${d.detalhes || "-"}`;
+  saida.hidden = false;
+  navigator.clipboard?.writeText(msg.textContent).catch(() => {});
+};
+</script>
 </body>
 </html>

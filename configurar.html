@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Configurar servidor | Host MCJB</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav>
+  <a href="index.html">Início</a><a href="index.html#pedir">Pedir mundo/servidor</a><a href="servidores.html">Servidores</a>
+  <a href="configurar.html">Configurar</a><a href="https://discord.com/invite/hyJArcw3uK">Discord</a>
+</nav>
+<header>
+  <h1>Configurar <span>servidor</span></h1>
+  <p>Escolha as opções, copie a configuração e mande no canal 🎫 suporte. A equipe aplica no seu servidor.</p>
+</header>
+<section>
+  <form id="cfg" class="card">
+    <label>Nome <small>(até 30 caracteres: vira nome.MCJB.com)</small>
+      <input name="nome" required maxlength="30" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?"></label>
+    <label>Edição
+      <select name="edicao"><option>Java</option><option>Bedrock</option><option>Java + Bedrock</option></select></label>
+    <label>Mensagem do servidor (MOTD) <input name="motd" maxlength="60" value="Host MCJB | sempre on"></label>
+    <label>Modo de jogo
+      <select name="gamemode"><option value="survival">Sobrevivência</option><option value="creative">Criativo</option><option value="adventure">Aventura</option></select></label>
+    <label>Dificuldade
+      <select name="difficulty"><option value="peaceful">Pacífico</option><option value="easy">Fácil</option><option value="normal" selected>Normal</option><option value="hard">Difícil</option></select></label>
+    <label>Máximo de jogadores <input name="max" type="number" min="1" max="100" value="10"></label>
+    <label>Seed do mundo <small>(opcional)</small><input name="seed" maxlength="40"></label>
+    <label class="check"><input type="checkbox" name="pvp" checked> PvP ligado <small>(só Java)</small></label>
+    <label class="check"><input type="checkbox" name="lista"> Só jogadores da lista (whitelist)</label>
+    <label class="check"><input type="checkbox" name="mod" checked> Mod Bedrock no Java (jogadores Bedrock entram no Java)</label>
+    <button class="btn">Gerar configuração</button>
+  </form>
+  <div id="saida" hidden>
+    <pre id="out"></pre>
+    <button class="btn" id="copiar" type="button">Copiar</button>
+    <a class="btn alt" href="https://discord.com/invite/hyJArcw3uK">Mandar no Discord</a>
+  </div>
+</section>
+<script>
+const salvo = JSON.parse(localStorage.getItem("mcjb-cfg") || "{}");
+for (const [k, v] of Object.entries(salvo)) {
+  const el = cfg.elements[k];
+  if (el) el.type === "checkbox" ? el.checked = v : el.value = v;
+}
+cfg.onsubmit = e => {
+  e.preventDefault();
+  const f = cfg.elements, d = {};
+  for (const el of f) if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value.replace(/[\r\n]/g, " ");
+  localStorage.setItem("mcjb-cfg", JSON.stringify(d));
+  let t = `⚙️ Configuração Host MCJB\nServidor: ${d.nome}.MCJB.com (${d.edicao})\nMod Bedrock no Java: ${d.mod ? "sim" : "não"}\n`;
+  if (d.edicao !== "Bedrock") t += `
+# Java: server.properties
+server-port=25565
+motd=${d.motd}
+gamemode=${d.gamemode}
+difficulty=${d.difficulty}
+max-players=${d.max}
+pvp=${d.pvp}
+white-list=${d.lista}
+level-seed=${d.seed}
+`;
+  if (d.edicao !== "Java") t += `
+# Bedrock: server.properties
+server-port=19132
+server-name=${d.motd}
+gamemode=${d.gamemode}
+difficulty=${d.difficulty}
+max-players=${d.max}
+allow-list=${d.lista}
+level-seed=${d.seed}
+`;
+  out.textContent = t;
+  saida.hidden = false;
+};
+copiar.onclick = () => navigator.clipboard.writeText(out.textContent).then(() => copiar.textContent = "Copiado!");
+</script>
+</body>
+</html>
