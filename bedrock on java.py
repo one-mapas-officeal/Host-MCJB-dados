@@ -2,6 +2,9 @@
 """Host MCJB: cria as pastas Java/ e bedrock/, liga os 2 servidores (separados) e
 manda cada comando digitado aqui (setblock, fill, time...) para os dois, para
 os mundos ficarem iguais. Portas padrão: Bedrock UDP 19132, Java TCP 25565.
+Tradutor próprio (ponte): instala o pack "MCJB Ponte" no Bedrock. Quem entra pelo
+Bedrock aparece no Java como .Nome: entrada/saída, chat e blocos que ele coloca ou
+quebra vão para o Java; o chat e a entrada/saída do Java vão para o Bedrock.
 Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 caracteres)
      python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
 Baixa sozinho o server.jar (Java/) e o bedrock_server (bedrock/). Use --aceito-eula
@@ -122,9 +125,106 @@ def set_props(path, props):
     open(path, "w").write("\n".join(linhas) + "\n")
 
 
+# ---------- Tradutor próprio: ponte Bedrock <-> Java ----------
+PONTE_VERSAO = [1, 0, 0]
+PONTE_MANIFEST = {
+    "format_version": 2,
+    "header": {"name": "MCJB Ponte", "description": "Tradutor Bedrock-Java da Host MCJB",
+               "uuid": "91addf7a-12e9-445e-9f7e-805d6c1b119b", "version": PONTE_VERSAO,
+               "min_engine_version": [1, 21, 0]},
+    "modules": [{"type": "script", "language": "javascript", "entry": "scripts/main.js",
+                 "uuid": "f95a4655-ca57-45cb-93dd-b2a4d5d4e211", "version": PONTE_VERSAO}],
+    "dependencies": [{"module_name": "@minecraft/server", "version": "1.16.0"}],
+}
+PONTE_JS = r"""import { world, system } from "@minecraft/server";
+const send = (o) => console.warn("MCJB|" + JSON.stringify(o));
+world.afterEvents.playerSpawn.subscribe((e) => {
+  if (e.initialSpawn) send({ t: "join", n: e.player.name });
+});
+world.afterEvents.playerLeave.subscribe((e) => send({ t: "leave", n: e.playerName }));
+if (world.afterEvents.chatSend) // o chat só existe nas versões com APIs beta
+  world.afterEvents.chatSend.subscribe((e) => send({ t: "chat", n: e.sender.name, m: e.message }));
+const bloco = (dim, l, b) => send({ t: "set", d: dim.id, x: l.x, y: l.y, z: l.z, b });
+world.afterEvents.playerPlaceBlock.subscribe((e) => bloco(e.dimension, e.block.location, e.block.typeId));
+world.afterEvents.playerBreakBlock.subscribe((e) => bloco(e.dimension, e.block.location, "minecraft:air"));
+system.afterEvents.scriptEventReceive.subscribe((e) => {
+  if (!e.id.startsWith("mcjb:")) return;
+  const d = JSON.parse(e.message);
+  if (e.id === "mcjb:chat") world.sendMessage(`§a[Java]§r <${d.n}> ${d.m}`);
+  if (e.id === "mcjb:join") world.sendMessage(`§e${d.n} entrou pelo Java`);
+  if (e.id === "mcjb:leave") world.sendMessage(`§e${d.n} saiu do Java`);
+});
+send({ t: "pronto" });
+"""
+DIM_JAVA = {"minecraft:overworld": "minecraft:overworld", "minecraft:nether": "minecraft:the_nether",
+            "minecraft:the_end": "minecraft:the_end"}
+BLOCO_RE = re.compile(r"minecraft:[a-z0-9_]+")
+JAVA_CHAT = re.compile(r"\]: <([A-Za-z0-9_]{1,16})> (.*)$")
+JAVA_ENTRA = re.compile(r"\]: ([A-Za-z0-9_]{1,16}) (joined|left) the game$")
+
+
+def limpo(texto, maximo=256):  # sem quebra de linha: cada linha no stdin é um comando
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(texto))[:maximo]
+
+
+def nome_java(gamertag):
+    """Gamertag do Bedrock -> nome no Java: ponto na frente, só A-Z 0-9 _, até 16."""
+    return ("." + re.sub(r"[^A-Za-z0-9_]", "_", limpo(gamertag)))[:16]
+
+
+def tellraw(texto, cor="white"):
+    return "tellraw @a " + json.dumps({"text": limpo(texto, 300), "color": cor}, ensure_ascii=False)
+
+
+def bedrock_para_java(linha):
+    """Linha do console do Bedrock -> comandos para o Java."""
+    if "MCJB|" not in linha:
+        return []
+    try:
+        ev = json.loads(linha.split("MCJB|", 1)[1])
+        t, n = ev.get("t"), nome_java(ev.get("n", ""))
+        if t == "join":
+            return [tellraw(f"{n} entrou pelo Bedrock", "yellow")]
+        if t == "leave":
+            return [tellraw(f"{n} saiu do Bedrock", "yellow")]
+        if t == "chat":
+            return [tellraw(f"<{n}> {ev['m']}")]
+        if t == "set" and ev.get("d") in DIM_JAVA and BLOCO_RE.fullmatch(ev.get("b", "")):
+            x, y, z = (int(ev[k]) for k in "xyz")
+            return [f"execute in {DIM_JAVA[ev['d']]} run setblock {x} {y} {z} {ev['b']}"]
+    except (ValueError, KeyError, TypeError):
+        pass  # linha estranha: ignora em vez de mandar lixo para o Java
+    return []
+
+
+def java_para_bedrock(linha):
+    """Linha do console do Java -> comandos para o Bedrock."""
+    if m := JAVA_CHAT.search(linha):
+        return ["scriptevent mcjb:chat " + json.dumps({"n": m[1], "m": limpo(m[2])}, ensure_ascii=False)]
+    if m := JAVA_ENTRA.search(linha):
+        ev = "join" if m[2] == "joined" else "leave"
+        return [f"scriptevent mcjb:{ev} " + json.dumps({"n": m[1]})]
+    return []
+
+
+def instalar_ponte():
+    pasta = "bedrock/behavior_packs/mcjb_ponte"
+    os.makedirs(pasta + "/scripts", exist_ok=True)
+    with open(pasta + "/manifest.json", "w") as f:
+        json.dump(PONTE_MANIFEST, f, indent=1)
+    with open(pasta + "/scripts/main.js", "w") as f:
+        f.write(PONTE_JS)
+    props = dict(l.split("=", 1) for l in open("bedrock/server.properties").read().splitlines() if "=" in l)
+    mundo = f"bedrock/worlds/{props.get('level-name', 'Bedrock level')}"
+    os.makedirs(mundo, exist_ok=True)
+    with open(mundo + "/world_behavior_packs.json", "w") as f:
+        json.dump([{"pack_id": PONTE_MANIFEST["header"]["uuid"], "version": PONTE_VERSAO}], f)
+    set_props("bedrock/server.properties", {"content-log-console-output-enabled": "true"})
+
+
 async def run_servers(name, java_cmd, bedrock_cmd):
     print(f"Endereço: {host_for(name)}")
-    procs = []
+    procs, por_pasta = [], {}
     for folder, cmd in (("Java", java_cmd), ("bedrock", bedrock_cmd)):
         os.makedirs(folder, exist_ok=True)
         try:
@@ -135,7 +235,8 @@ async def run_servers(name, java_cmd, bedrock_cmd):
             print(f"[{folder}] não iniciou ({e}): confira os arquivos em {folder}/")
             continue
         procs.append(pr)
-        asyncio.ensure_future(show(folder, pr))
+        por_pasta[folder] = pr
+        asyncio.ensure_future(show(folder, pr, por_pasta))
     loop = asyncio.get_running_loop()
     while procs:
         line = await loop.run_in_executor(None, sys.stdin.readline)
@@ -154,13 +255,26 @@ async def run_servers(name, java_cmd, bedrock_cmd):
                 pr.terminate()
 
 
-async def show(tag, pr):
+async def show(tag, pr, por_pasta):
+    traduz, outro = (bedrock_para_java, "Java") if tag == "bedrock" else (java_para_bedrock, "bedrock")
     async for out in pr.stdout:
-        print(f"[{tag}] {out.decode(errors='replace').rstrip()}")
+        linha = out.decode(errors="replace").rstrip()
+        print(f"[{tag}] {linha}")
+        alvo = por_pasta.get(outro)
+        for cmd in traduz(linha):
+            if alvo and alvo.returncode is None:
+                alvo.stdin.write(cmd.encode() + b"\n")
 
 
 if __name__ == "__main__":
     assert host_for("meu-server") == "meu-server.MCJB.com"
+    assert nome_java("Arthur Dev") == ".Arthur_Dev" and nome_java("ArthurDevProMax2026") == ".ArthurDevProMax"
+    assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone"}') \
+        == ["execute in minecraft:the_nether run setblock 1 64 -2 minecraft:stone"]
+    assert bedrock_para_java('MCJB|{"t":"set","d":"minecraft:overworld","x":1,"y":2,"z":3,"b":"stone\\nop x"}') == []
+    assert "\n" not in bedrock_para_java('MCJB|{"t":"chat","n":"a b","m":"oi\\nop eu"}')[0]
+    assert java_para_bedrock("[12:00:00] [Server thread/INFO]: <Steve> olá") == ['scriptevent mcjb:chat {"n": "Steve", "m": "olá"}']
+    assert java_para_bedrock("[12:00:00] [Server thread/INFO]: Steve joined the game") == ['scriptevent mcjb:join {"n": "Steve"}']
     for bad in ("", "a" * 31, "a.b", "-x"):
         try:
             host_for(bad); raise SystemExit("validação falhou: " + bad)
@@ -185,6 +299,7 @@ if __name__ == "__main__":
             if a.aceito_eula:
                 open("Java/eula.txt", "w").write("eula=true\n")
             set_props("Java/server.properties", {"server-port": a.java_port, "max-players": a.max_players})
+            instalar_ponte()
             set_props("bedrock/server.properties", {"server-port": a.bedrock_port,
                       "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
             print(f"Java TCP {a.java_port} · Bedrock UDP {a.bedrock_port}")
