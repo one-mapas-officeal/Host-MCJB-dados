@@ -25,13 +25,12 @@
   <h2>🌍 Pedir um mundo ou um servidor</h2>
   <div class="grid">
     <div class="card"><h3>🌌 Mundo (dimensão só sua)</h3><p>Uma dimensão exclusiva para você dentro do nosso servidor.</p></div>
-    <div class="card"><h3>🖥️ Servidor</h3><p>Um servidor inteiro seu, Java, Bedrock ou os dois, online 24h.</p></div>
+    <div class="card"><h3>🖥️ Servidor</h3><p>Um servidor inteiro seu, Java + Bedrock, online 24h.</p></div>
   </div>
   <form id="pedido" class="card" style="margin-top:1rem">
     <label>O que você quer?
       <select name="tipo"><option>Mundo (dimensão só minha)</option><option>Servidor</option></select></label>
-    <label>Edição
-      <select name="edicao"><option>Java</option><option>Bedrock</option><option>Java + Bedrock</option></select></label>
+    <p>Edição: <b>Java + Bedrock</b> <small>(sempre os dois)</small></p>
     <label>Nome <small>(até 30 caracteres: letras, números ou -)</small>
       <input name="nome" required maxlength="30" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?"></label>
     <label>Seu usuário do Discord <input name="discord" required maxlength="40"></label>
@@ -110,7 +109,7 @@ pedido.onsubmit = e => {
   const d = Object.fromEntries(new FormData(pedido));
   msg.textContent = `📩 Pedido Host MCJB
 Tipo: ${d.tipo}
-Edição: ${d.edicao}
+Edição: Java + Bedrock
 Nome: ${d.nome} (${d.nome}.MCJB.com)
 Discord: ${d.discord}
 Detalhes: ${d.detalhes || "-"}`;
