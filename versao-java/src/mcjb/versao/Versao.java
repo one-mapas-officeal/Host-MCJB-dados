@@ -31,6 +31,15 @@ public class Versao extends JavaPlugin implements Listener {
         if (p == this || eh263(api)) return;
         getLogger().warning("Desligando " + p.getName() + " " + p.getPluginMeta().getVersion()
                 + ": feito para " + (api == null ? "versão desconhecida" : api) + ", não para " + VERSAO_MC);
+        try {  // anota em plugins/MCJBVersao/log-mods.log
+            java.nio.file.Path log = getDataFolder().toPath().resolve("log-mods.log");
+            java.nio.file.Files.createDirectories(log.getParent());
+            java.nio.file.Files.writeString(log, java.time.LocalDateTime.now().withNano(0) + " " + p.getName() + " "
+                    + p.getPluginMeta().getVersion() + " api-version=" + (api == null ? "nenhuma" : api) + "\n",
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        } catch (java.io.IOException e) {
+            getLogger().warning("Não consegui escrever log-mods.log: " + e.getMessage());
+        }
         Bukkit.getPluginManager().disablePlugin(p);
     }
 
