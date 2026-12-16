@@ -1,0 +1,9 @@
+name: MCJBVersao
+version: 1.5.0
+main: mcjb.versao.Versao
+api-version: '26.3'
+description: Mostra a versão do mod MCJB Ponte (plugin Java e pacote Bedrock)
+commands:
+  mcjbversao:
+    description: Mostra a versão do mod MCJB Ponte
+    usage: /mcjbversao
