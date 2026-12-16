@@ -17,7 +17,7 @@
 </header>
 <section>
   <form id="cfg" class="card">
-    <label>Nome <small>(até 30 caracteres: vira nome.MCJB.com)</small>
+    <label>Nome <small>(até 30 caracteres: vira nome-mcjb.duckdns.org)</small>
       <input name="nome" required maxlength="30" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?"></label>
     <p>Edição: <b>Java + Bedrock</b> <small>(sempre os dois)</small></p>
     <label>Mensagem do servidor (MOTD) <input name="motd" maxlength="60" value="Host MCJB | sempre on"></label>
@@ -49,7 +49,7 @@ cfg.onsubmit = e => {
   const f = cfg.elements, d = {};
   for (const el of f) if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value.replace(/[\r\n]/g, " ");
   localStorage.setItem("mcjb-cfg", JSON.stringify(d));
-  let t = `⚙️ Configuração Host MCJB\nServidor: ${d.nome}.MCJB.com (Java + Bedrock)\nMod Bedrock no Java: ${d.mod ? "sim" : "não"}\n`;
+  let t = `⚙️ Configuração Host MCJB\nServidor: ${d.nome}-mcjb.duckdns.org (Java + Bedrock)\nMod Bedrock no Java: ${d.mod ? "sim" : "não"}\n`;
   t += `
 # Java: server.properties
 server-port=25565

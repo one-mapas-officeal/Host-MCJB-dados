@@ -6,13 +6,13 @@ Tradutor próprio (ponte): instala o pack "MCJB Ponte" no Bedrock. Quem entra pe
 Bedrock aparece no Java como .Nome: entrada/saída, chat e blocos que ele coloca ou
 quebra vão para o Java (o mundo Bedrock ganha as "APIs Beta" para o chat); o chat,
 a entrada/saída e os blocos do Java vão para o Bedrock (plugin MCJBPonte no Paper).
-Uso: python "bedrock on java.py" <nome>          (<nome>.MCJB.com, até 30 caracteres)
-     python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>.MCJB.com)
+Uso: python "bedrock on java.py" <nome>          (<nome>-mcjb.duckdns.org, até 30 caracteres)
+     python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>-mcjb.duckdns.org)
 Baixa sozinho o Paper (Java/paper.jar, versão estável mais nova) e o bedrock_server (bedrock/). Use --aceito-eula
 para aceitar o EULA da Mojang (https://aka.ms/MinecraftEULA)."""
 import argparse, asyncio, base64, json, os, platform, random, re, shlex, struct, subprocess, sys, urllib.request, zipfile
 
-DOMAIN = ".MCJB.com"
+DOMAIN = "-mcjb.duckdns.org"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
 
 
@@ -1306,7 +1306,7 @@ async def show(tag, pr, por_pasta):
 
 
 if __name__ == "__main__":
-    assert host_for("meu-server") == "meu-server.MCJB.com"
+    assert host_for("meu-server") == "meu-server-mcjb.duckdns.org"
     assert nome_java("Arthur Dev") == ".Arthur_Dev" and nome_java("ArthurDevProMax2026") == ".ArthurDevProMax"
     assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone","e":{}}') \
         == ["mcjb set minecraft:the_nether 1 64 -2 minecraft:stone -"]
