@@ -1,5 +1,5 @@
 name: MCJBVersao
-version: 1.5.2
+version: 1.5.3
 main: mcjb.versao.Versao
 api-version: '26.3'
 load: STARTUP

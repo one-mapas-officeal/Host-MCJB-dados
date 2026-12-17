@@ -25,10 +25,26 @@ public class Versao extends JavaPlugin implements Listener {
         return api != null && (api.equals(VERSAO_MC) || api.startsWith(VERSAO_MC + "."));
     }
 
+    // plugins/MCJBVersao/liberados.txt: um nome de mod por linha (# = comentário); esses nunca são desligados
+    boolean liberado(String nome) {
+        java.nio.file.Path f = getDataFolder().toPath().resolve("liberados.txt");
+        try {
+            if (!java.nio.file.Files.exists(f)) {
+                java.nio.file.Files.createDirectories(f.getParent());
+                java.nio.file.Files.writeString(f, "# Mods liberados: um nome por linha (igual aparece no /plugins)\n");
+            }
+            for (String l : java.nio.file.Files.readAllLines(f))
+                if (l.strip().equalsIgnoreCase(nome)) return true;
+        } catch (java.io.IOException e) {
+            getLogger().warning("Não consegui ler liberados.txt: " + e.getMessage());
+        }
+        return false;
+    }
+
     // desliga o mod logo que ele liga se o api-version dele não for 26.3
     void checar(Plugin p) {
         String api = p.getPluginMeta().getAPIVersion();
-        if (p == this || eh263(api)) return;
+        if (p == this || eh263(api) || liberado(p.getName())) return;
         getLogger().warning("Desligando " + p.getName() + " " + p.getPluginMeta().getVersion()
                 + ": feito para " + (api == null ? "versão desconhecida" : api) + ", não para " + VERSAO_MC);
         try {  // anota em plugins/MCJBVersao/log-mods.log
