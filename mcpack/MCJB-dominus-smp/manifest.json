@@ -2,9 +2,13 @@
  "format_version": 2,
  "header": {
   "name": "MCJB dominus-smp",
-  "description": "SlashString, InstaSmelt, InstantBrew, SMPCore e RankedSMPX no Bedrock",
+  "description": "SlashString, InstaSmelt, InstantBrew, SMPCore e RankedSMPX no Bedrock + Tool Dominus (Chunky, ClickHappyGhasts)",
   "uuid": "64882a88-4fb9-4fc2-a3bb-d5eea5e5d481",
-  "version": [1, 6, 9],
+  "version": [
+   1,
+   6,
+   10
+  ],
   "min_engine_version": [
    1,
    21,
@@ -17,13 +21,21 @@
    "language": "javascript",
    "entry": "scripts/main.js",
    "uuid": "70b97a4b-21e1-4f08-9bcc-e4c5e79f5767",
-   "version": [1, 6, 9]
+   "version": [
+    1,
+    6,
+    10
+   ]
   }
  ],
  "dependencies": [
   {
    "module_name": "@minecraft/server",
    "version": "2.13.0-beta"
+  },
+  {
+   "module_name": "@minecraft/server-ui",
+   "version": "2.4.0"
   }
  ]
 }
