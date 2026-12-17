@@ -1300,6 +1300,17 @@ async def run_servers(name, java_cmd, bedrock_cmd):
                 pr.terminate()
 
 
+DONOS = {"Learthurhp622"}  # donos da host: no Bedrock ganham whitelist ao ligar e OP ao entrar
+
+
+def donos_bedrock(linha):
+    """Comandos para o console do Bedrock a partir de uma linha do log dele."""
+    if "Server started" in linha:
+        return [f'allowlist add "{n}"' for n in sorted(DONOS)]
+    m = re.search(r"Player connected: ([^,]+), xuid", linha)
+    return [f'op "{m[1].strip()}"'] if m and m[1].strip() in DONOS else []
+
+
 async def show(tag, pr, por_pasta):
     traduz, outro = (bedrock_para_java, "Java") if tag == "bedrock" else (java_para_bedrock, "bedrock")
     async for out in pr.stdout:
@@ -1308,6 +1319,9 @@ async def show(tag, pr, por_pasta):
             print(f"[{tag}] {linha}")
         if "MCJB Ponte" in linha and "invalid version" in linha:
             print(f"[ponte] AVISO: o Bedrock não aceita a versão {PONTE_BETA}; atualize PONTE_BETA no .py")
+        if tag == "bedrock":
+            for cmd in donos_bedrock(linha):
+                pr.stdin.write(cmd.encode() + b"\n")
         alvo = por_pasta.get(outro)
         for cmd in traduz(linha):
             if outro == "bedrock" and cmd.startswith("scriptevent mcjb:"):
@@ -1318,6 +1332,9 @@ async def show(tag, pr, por_pasta):
 
 if __name__ == "__main__":
     assert host_for("meu-server") == "meu-server-mcjb.duckdns.org"
+    assert donos_bedrock("[INFO] Server started.") == ['allowlist add "Learthurhp622"']
+    assert donos_bedrock("[INFO] Player connected: Learthurhp622, xuid: 2535400000000000") == ['op "Learthurhp622"']
+    assert donos_bedrock("[INFO] Player connected: Outro, xuid: 1") == []
     assert nome_java("Arthur Dev") == ".Arthur_Dev" and nome_java("ArthurDevProMax2026") == ".ArthurDevProMax"
     assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone","e":{}}') \
         == ["mcjb set minecraft:the_nether 1 64 -2 minecraft:stone -"]

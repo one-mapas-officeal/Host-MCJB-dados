@@ -1,0 +1,6 @@
+name: MCJBAttributeSwap
+version: 1.0.0
+main: mcjb.swap.Swap
+api-version: '26.3'
+load: STARTUP
+description: Libera o attribute swapping no Paper 26.3 (troca de arma com os atributos da anterior, como no vanilla)
