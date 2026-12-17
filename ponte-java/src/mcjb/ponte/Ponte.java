@@ -367,6 +367,17 @@ public final class Ponte extends JavaPlugin implements Listener {
             j.add("enc", e);
         }
         if (m != null && m.hasCustomName()) j.addProperty("nome", PlainTextComponentSerializer.plainText().serialize(m.customName()));
+        if (m instanceof org.bukkit.inventory.meta.BlockStateMeta bm && bm.getBlockState() instanceof org.bukkit.block.ShulkerBox sb) {
+            JsonArray d = new JsonArray();  // shulker: o que tem dentro vai junto
+            ItemStack[] cs = sb.getInventory().getContents();
+            for (int s = 0; s < cs.length; s++) {
+                if (cs[s] == null || cs[s].getType().isAir()) continue;
+                JsonObject x = itemJson(cs[s]);
+                x.addProperty("s", s);
+                d.add(x);
+            }
+            if (!d.isEmpty()) j.add("dentro", d);
+        }
         return j;
     }
 
@@ -401,6 +412,14 @@ public final class Ponte extends JavaPlugin implements Listener {
                 }
             }
             if (o.has("nome")) m.customName(Component.text(o.get("nome").getAsString()));
+            if (o.has("dentro") && m instanceof org.bukkit.inventory.meta.BlockStateMeta bm
+                    && bm.getBlockState() instanceof org.bukkit.block.ShulkerBox sb) {
+                for (JsonElement e : o.getAsJsonArray("dentro")) {
+                    int s = e.getAsJsonObject().get("s").getAsInt();
+                    if (s >= 0 && s < sb.getInventory().getSize()) sb.getInventory().setItem(s, itemDe(e));
+                }
+                bm.setBlockState(sb);
+            }
             it.setItemMeta(m);
         }
         return it;
