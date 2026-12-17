@@ -632,7 +632,14 @@ public final class Ponte extends JavaPlugin implements Listener {
         }
     }
 
+    /** Carrega o chunk antes de pôr algo ali: no Paper 26 só perto de quem joga no Java fica carregado. */
+    private void carregar(Location l) {
+        String t = l.getWorld().getName() + ":" + (l.getBlockX() >> 4) + ":" + (l.getBlockZ() >> 4);
+        if (tickets.add(t)) ticket(t, true);  // cadaSegundo tira quando não tiver mais corpo perto
+    }
+
     private void corpo(String nome, Location l) {
+        carregar(l);
         Entity e = corpos.containsKey(nome) ? Bukkit.getEntity(corpos.get(nome)) : null;
         if (e == null || !e.isValid()) {
             Mannequin m = l.getWorld().spawn(l, Mannequin.class, x -> {
@@ -768,6 +775,7 @@ public final class Ponte extends JavaPlugin implements Listener {
             case "nasce" -> {  // mob ou item que nasceu no Bedrock passa a ser daqui
                 Location l = lugar(o);
                 if (l == null) return;
+                carregar(l);
                 String b = o.get("b").getAsString();
                 if (b.equals("minecraft:item")) {
                     ItemStack it = itemDe(o.get("i"));
