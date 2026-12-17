@@ -1,6 +1,7 @@
 import { world, system, ItemStack, Potions, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus } from "@minecraft/server";
 // MCJB dominus-smp: o que os plugins do Java fazem, para quem joga no Bedrock (SlashString, InstaSmelt,
-// InstantBrew, SMPCore: teleporte/mensagens/um dorme/admin, RankedSMPX junto com o Java pela ponte)
+// InstantBrew, SMPCore: teleporte/mensagens/um dorme/admin, RankedSMPX junto com o Java pela ponte,
+// Chunky e ClickHappyGhasts)
 const send = (o) => console.warn("MCJB|" + JSON.stringify(o));
 const ler = (alvo, k, padrao) => { try { return JSON.parse(alvo.getDynamicProperty(k) ?? "null") ?? padrao; } catch { return padrao; } };
 const gravar = (alvo, k, v) => alvo.setDynamicProperty(k, JSON.stringify(v));
@@ -126,6 +127,18 @@ const COMANDOS = {
     }
     nomeComRank(p);
     p.sendMessage(vai ? "§aVocê sumiu" : "§aVocê voltou a aparecer");
+  }],
+  chunky: ["Chunky: gera o mundo do Bedrock em volta de você (admin)", [["raio", "Integer"]], [], true, (p, raio) => chunky(p, raio)],
+  chunkyparar: ["Chunky: para a geração (admin)", [], [], true, (p) => { pararChunky(); p.sendMessage("§eChunky parado"); }],
+  ghastconfiar: ["ClickHappyGhasts: deixa alguém andar nos seus Happy Ghasts", [["jogador", "String"]], [], false, (p, nome) => {
+    const l = ler(world, "ghast_conf_" + p.name, []);
+    if (!l.includes(nome.toLowerCase())) l.push(nome.toLowerCase());
+    gravar(world, "ghast_conf_" + p.name, l);
+    p.sendMessage(`§a${nome} pode andar nos seus Happy Ghasts`);
+  }],
+  ghasttirar: ["ClickHappyGhasts: tira a confiança de alguém", [["jogador", "String"]], [], false, (p, nome) => {
+    gravar(world, "ghast_conf_" + p.name, ler(world, "ghast_conf_" + p.name, []).filter((n) => n !== nome.toLowerCase()));
+    p.sendMessage(`§e${nome} não pode mais andar nos seus Happy Ghasts`);
   }],
 };
 
@@ -283,3 +296,88 @@ system.runInterval(() => {
   }
   if (mudou) gravar(world, "smp:blocos", [...VIGIAR]);
 }, 4);
+
+// ---------- Chunky: gera o mundo do Bedrock (área carregada de 4x4 chunks por vez) ----------
+let chunkyId;
+function pararChunky() {
+  if (chunkyId !== undefined) system.clearRun(chunkyId);
+  chunkyId = undefined;
+  try { world.getDimension("minecraft:overworld").runCommand("tickingarea remove mcjb_chunky"); } catch { }
+}
+function chunky(p, raio) {
+  pararChunky();
+  const r = Math.ceil(Math.min(Math.max(raio, 16), 10000) / 16), dim = p.dimension;
+  const cx = Math.floor(p.location.x / 16), cz = Math.floor(p.location.z / 16), lista = [];
+  for (let x = -r; x <= r; x += 4) for (let z = -r; z <= r; z += 4) lista.push([(cx + x) * 16, (cz + z) * 16]);
+  let i = 0, espera = 0;
+  p.sendMessage(`§aChunky: gerando ${lista.length * 16} chunks em volta de você (raio ${r * 16})`);
+  chunkyId = system.runInterval(() => {
+    if (i >= lista.length) { pararChunky(); return world.sendMessage("§aChunky: pronto"); }
+    const [x, z] = lista[i];
+    if (espera++ === 0) {
+      try { dim.runCommand("tickingarea remove mcjb_chunky"); } catch { }
+      try { dim.runCommand(`tickingarea add ${x} 0 ${z} ${x + 63} 0 ${z + 63} mcjb_chunky`); } catch { }
+    }
+    let pronto = false;
+    try { pronto = !!dim.getBlock({ x, y: 64, z }) && !!dim.getBlock({ x: x + 63, y: 64, z: z + 63 }); } catch { }
+    if (pronto || espera > 150) {
+      i++; espera = 0;
+      if (i % 20 === 0) for (const q of world.getPlayers()) if (q.playerPermissionLevel === 2) q.onScreenDisplay.setActionBar(`Chunky ${Math.floor((i * 100) / lista.length)}%`);
+    }
+  }, 2);
+}
+
+// ---------- ClickHappyGhasts: dono, quem pode andar, pegar e soltar ----------
+// agachado + pá: reivindica · agachado + mão vazia: pega (vira ovo) · ovo "Happy Ghast de ..." num bloco: solta
+const GHAST = "minecraft:happy_ghast", OVO = "minecraft:happy_ghast_spawn_egg", MARCA = "§8mcjb:ghast";
+const donoDe = (g) => g.getDynamicProperty("mcjb:dono");
+const podeUsar = (p, g) => {
+  const d = donoDe(g);
+  return !d || d === p.name || ler(world, "ghast_conf_" + d, []).includes(p.name.toLowerCase());
+};
+function marcar(g, dono) { g.setDynamicProperty("mcjb:dono", dono); g.nameTag = `§dGhast de ${dono}`; }
+world.beforeEvents.playerInteractWithEntity.subscribe((e) => {
+  const p = e.player, g = e.target, it = e.itemStack;
+  if (g.typeId !== GHAST) return;
+  const d = donoDe(g);
+  if (p.isSneaking && it?.typeId.endsWith("_shovel")) {
+    e.cancel = true;
+    system.run(() => {
+      if (d && d !== p.name) return p.sendMessage(`§cEste Happy Ghast é de ${d}`);
+      marcar(g, p.name);
+      p.sendMessage("§aHappy Ghast reivindicado! Use /ghastconfiar <nome> para deixar alguém andar nele");
+    });
+  } else if (!podeUsar(p, g)) {
+    e.cancel = true;
+    system.run(() => p.sendMessage(`§cEste Happy Ghast é de ${d}`));
+  } else if (p.isSneaking && !it && d === p.name) {
+    e.cancel = true;
+    system.run(() => {
+      if (!g.isValid) return;
+      const ovo = new ItemStack(OVO, 1);
+      ovo.nameTag = `§dHappy Ghast de ${p.name}`;
+      ovo.setLore([MARCA]);
+      const sobra = p.getComponent("minecraft:inventory").container.addItem(ovo);
+      if (sobra) return p.sendMessage("§cInventário cheio");
+      g.remove();  // shortcut: o arreio não volta junto; tire o arreio antes de pegar
+      p.sendMessage("§aVocê pegou seu Happy Ghast");
+    });
+  }
+});
+world.beforeEvents.playerInteractWithBlock.subscribe((e) => {
+  const it = e.itemStack;
+  if (it?.typeId !== OVO || !it.getLore().includes(MARCA)) return;
+  e.cancel = true;
+  if (!e.isFirstEvent) return;
+  const p = e.player, b = e.block.location, slot = p.selectedSlotIndex;
+  system.run(() => {
+    const g = p.dimension.spawnEntity(GHAST, { x: b.x + 0.5, y: b.y + 1, z: b.z + 0.5 });
+    marcar(g, it.nameTag.replace("§dHappy Ghast de ", ""));
+    const inv = p.getComponent("minecraft:inventory").container, atual = inv.getItem(slot);
+    if (atual && atual.amount > 1) { atual.amount--; inv.setItem(slot, atual); } else inv.setItem(slot);
+  });
+});
+world.beforeEvents.entityHurt?.subscribe((e) => {  // quem não pode usar não machuca o Happy Ghast de outro
+  const g = e.hurtEntity, a = e.damageSource?.damagingEntity;
+  if (g.typeId === GHAST && a?.typeId === "minecraft:player" && donoDe(g) && !podeUsar(a, g)) e.cancel = true;
+});

@@ -105,14 +105,14 @@ import org.bukkit.plugin.java.JavaPlugin;
  *  Mobs e itens no chão: o Java manda; o Bedrock mostra uma cópia e manda para cá os golpes.
  *  Blocos que só existem no Bedrock: estados do bloco de nota + pacote de texturas. */
 public final class Ponte extends JavaPlugin implements Listener {
-    private static final String DISCORD = "https://discord.gg/hyJArcw3uK";
+    private Tool tool;
     private static final String NOTA = "minecraft:note_block[instrument=harp,note=0,powered=false]";
     private static final String TAG = "mcjb_corpo";
     private final Map<String, String> idPorEstado = new HashMap<>();
     private final Map<String, String> estadoPorId = new HashMap<>();
     private final Map<String, UUID> corpos = new HashMap<>();
     private final Map<String, String> ultimaPos = new HashMap<>();
-    private final Set<String> noBedrock = new LinkedHashSet<>();
+    final Set<String> noBedrock = new LinkedHashSet<>();
     private final Set<Block> pendentes = new LinkedHashSet<>();     // blocos a mandar (sem repetir)
     private final Set<Block> invPendentes = new LinkedHashSet<>();  // baús a mandar
     private final Map<Integer, Entity> vistos = new HashMap<>();     // mobs/itens perto de quem está no Bedrock
@@ -150,9 +150,10 @@ public final class Ponte extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, this::enviarPosicoes, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::enviarMobs, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::cadaSegundo, 20, 20);
-        getServer().getScheduler().runTaskTimer(this, () -> Bukkit.broadcast(Component.text(  // propaganda a cada 1 min 30 s
-                "EI VENHA PARA O NOSSO SERVIDOR HOST MCJB: " + DISCORD, NamedTextColor.GOLD)
-                .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(DISCORD))), 1800, 1800);
+        getServer().getScheduler().runTaskTimer(this, this::comandosDoPainel, 10, 10);
+        tool = new Tool(this);
+        getServer().getPluginManager().registerEvents(tool, this);
+        tool.enviarCfg();
         getServer().getScheduler().runTaskTimer(this, () -> {
             List<Block> l = new ArrayList<>(pendentes);
             pendentes.clear();
@@ -174,7 +175,7 @@ public final class Ponte extends JavaPlugin implements Listener {
     }
 
     // ---------- envio para o .py ----------
-    private static String dim(World w) {
+    static String dim(World w) {
         return switch (w.getEnvironment()) {
             case NETHER -> "minecraft:nether";
             case THE_END -> "minecraft:the_end";
@@ -182,7 +183,7 @@ public final class Ponte extends JavaPlugin implements Listener {
         };
     }
 
-    private static World mundo(String d) {
+    static World mundo(String d) {
         World.Environment env = switch (d) {
             case "minecraft:the_nether" -> World.Environment.NETHER;
             case "minecraft:the_end" -> World.Environment.THE_END;
@@ -192,7 +193,7 @@ public final class Ponte extends JavaPlugin implements Listener {
         return null;
     }
 
-    private void log(String json) {
+    void log(String json) {
         getLogger().info("MCJB|" + json);
     }
 
@@ -251,7 +252,7 @@ public final class Ponte extends JavaPlugin implements Listener {
         return r;
     }
 
-    private Entity corpoDe(String nome) {
+    Entity corpoDe(String nome) {
         UUID id = corpos.get(nome);
         return id == null ? null : Bukkit.getEntity(id);
     }
@@ -745,6 +746,7 @@ public final class Ponte extends JavaPlugin implements Listener {
     private void evento(JsonObject o) {
         String n = o.has("n") ? o.get("n").getAsString() : "";
         switch (o.get("t").getAsString()) {
+            case "tool" -> tool.evento(o);
             case "inv" -> {
                 Location l = lugar(o);
                 Inventory inv = l == null ? null : inventario(l.getBlock());
@@ -845,6 +847,32 @@ public final class Ponte extends JavaPlugin implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) nomes.add(p.getName());
         nomes.addAll(noBedrock);
         s.sendMessage("There are " + nomes.size() + " of a max of " + Bukkit.getMaxPlayers() + " players online: " + String.join(", ", nomes));
+    }
+
+    /** O painel (porta 8081) não usa mais RCON: grava plugins/MCJBPonte/cmd/<id>.cmd e lê <id>.out com a resposta. */
+    private void comandosDoPainel() {
+        java.nio.file.Path d = getDataFolder().toPath().resolve("cmd");
+        if (!Files.isDirectory(d)) return;
+        try (var fs = Files.newDirectoryStream(d, "*.cmd")) {
+            for (java.nio.file.Path f : fs) {
+                String c = Files.readString(f).trim().replaceFirst("^/", "");
+                Files.deleteIfExists(f);
+                StringBuilder saida = new StringBuilder();
+                CommandSender s = Bukkit.createCommandSender(m -> saida.append(PlainTextComponentSerializer.plainText().serialize(m)).append('\n'));
+                try {
+                    if (ehList(c)) lista(s);
+                    else if (!Bukkit.dispatchCommand(s, c)) saida.append("Comando desconhecido\n");
+                } catch (RuntimeException e) {
+                    saida.append("Erro: ").append(e.getMessage()).append('\n');
+                }
+                String n = f.getFileName().toString().replace(".cmd", "");
+                java.nio.file.Path tmp = d.resolve(n + ".tmp");
+                Files.writeString(tmp, saida.toString());
+                Files.move(tmp, d.resolve(n + ".out"), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            }
+        } catch (IOException e) {
+            getLogger().warning("cmd do painel: " + e.getMessage());
+        }
     }
 
     @EventHandler
