@@ -59,6 +59,30 @@ public class Versao extends JavaPlugin implements Listener {
         Bukkit.getPluginManager().disablePlugin(p);
     }
 
+    static boolean ehStop(String cmd) {
+        String c = cmd.strip().split(" ")[0].toLowerCase();
+        if (c.startsWith("/")) c = c.substring(1);
+        return c.equals("stop") || c.equals("minecraft:stop") || c.equals("bukkit:stop");
+    }
+
+    // "/stop" digitado (console com barra ou jogador) é bloqueado; "stop" sem barra no console
+    // continua valendo porque o bedrock on java.py e o api.py usam ele para salvar e fechar
+    @EventHandler
+    public void noConsole(org.bukkit.event.server.ServerCommandEvent e) {
+        if (e.getCommand().strip().startsWith("/") && ehStop(e.getCommand())) bloquear(e.getSender(), e);
+    }
+
+    @EventHandler
+    public void noJogo(org.bukkit.event.player.PlayerCommandPreprocessEvent e) {
+        if (ehStop(e.getMessage())) bloquear(e.getPlayer(), e);
+    }
+
+    void bloquear(CommandSender s, org.bukkit.event.Cancellable e) {
+        e.setCancelled(true);
+        s.sendMessage("/stop está bloqueado: o servidor continua ligado.");
+        getLogger().warning(s.getName() + " tentou usar /stop (bloqueado)");
+    }
+
     @EventHandler
     public void aoLigar(PluginEnableEvent e) {
         checar(e.getPlugin());
@@ -67,6 +91,7 @@ public class Versao extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         assert eh263("26.3") && eh263("26.3.1") && !eh263("1.21") && !eh263(null) && !eh263("26.30");
+        assert ehStop("/stop") && ehStop("/minecraft:stop now") && !ehStop("/stopsound") && !ehStop("say stop");
         for (Plugin p : Bukkit.getPluginManager().getPlugins()) if (p.isEnabled()) checar(p);  // os que ligaram antes
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getScheduler().runTask(this, () -> getLogger().info(texto()));  // depois de todos os plugins ligarem

@@ -1,9 +1,9 @@
 name: MCJBVersao
-version: 1.5.3
+version: 1.5.4
 main: mcjb.versao.Versao
 api-version: '26.3'
 load: STARTUP
-description: Mostra a versão do mod MCJB Ponte e desliga mods que não são para 26.3
+description: Mostra a versão do mod MCJB Ponte, desliga mods que não são para 26.3 e bloqueia /stop
 commands:
   mcjbversao:
     description: Mostra a versão do mod MCJB Ponte
