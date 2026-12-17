@@ -17,10 +17,10 @@ function ir(p, l, aviso) {
 
 // ---------- comandos (o jogador digita /string, /home...; o nome completo é /mcjb:string) ----------
 const COMANDOS = {
-  string: ["Ganha 64 linhas (de 5 em 5 minutos)", [], [], false, (p) => {
+  string: ["Ganha 64 linhas (de 30 em 30 segundos, igual ao Java)", [], [], false, (p) => {
     const falta = (ESPERA.get(p.name) ?? 0) - Date.now();
     if (falta > 0) return p.sendMessage(`§cEspere ${Math.ceil(falta / 1000)} s para usar /string de novo`);
-    ESPERA.set(p.name, Date.now() + 300000);
+    ESPERA.set(p.name, Date.now() + 30000);
     const sobra = p.getComponent("minecraft:inventory").container.addItem(new ItemStack("minecraft:string", 64));
     if (sobra) p.dimension.spawnItem(sobra, p.location);  // inventário cheio: cai no chão
     p.sendMessage("§aVocê ganhou 64 linhas");
