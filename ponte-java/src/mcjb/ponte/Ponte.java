@@ -861,6 +861,7 @@ public final class Ponte extends JavaPlugin implements Listener {
                 CommandSender s = Bukkit.createCommandSender(m -> saida.append(PlainTextComponentSerializer.plainText().serialize(m)).append('\n'));
                 try {
                     if (ehList(c)) lista(s);
+                    else if (tool.barraBan(c, s)) { }
                     else if (!Bukkit.dispatchCommand(s, c)) saida.append("Comando desconhecido\n");
                 } catch (RuntimeException e) {
                     saida.append("Erro: ").append(e.getMessage()).append('\n');
