@@ -4,7 +4,7 @@
   "name": "MCJB dominus-smp",
   "description": "SlashString, InstaSmelt, InstantBrew, SMPCore e RankedSMPX no Bedrock",
   "uuid": "64882a88-4fb9-4fc2-a3bb-d5eea5e5d481",
-  "version": [1, 6, 6],
+  "version": [1, 6, 7],
   "min_engine_version": [
    1,
    21,
@@ -17,7 +17,7 @@
    "language": "javascript",
    "entry": "scripts/main.js",
    "uuid": "70b97a4b-21e1-4f08-9bcc-e4c5e79f5767",
-   "version": [1, 6, 6]
+   "version": [1, 6, 7]
   }
  ],
  "dependencies": [
