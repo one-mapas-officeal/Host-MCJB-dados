@@ -110,7 +110,8 @@ jdk = sys.argv[1]
 api = os.pathsep.join(os.path.join(r, a) for r, _, fs in os.walk(sys.argv[2]) for a in fs if a.endswith(".jar"))
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([os.path.join(jdk, "javac"), "--release", "21", "-cp", api, "-d", tmp,
-                    os.path.join(aqui, "src/mcjb/ponte/Ponte.java"), os.path.join(aqui, "src/mcjb/ponte/Rank.java")], check=True)
+                    os.path.join(aqui, "src/mcjb/ponte/Ponte.java"), os.path.join(aqui, "src/mcjb/ponte/Rank.java"),
+                    os.path.join(aqui, "src/mcjb/ponte/Tool.java")], check=True)
     jar = os.path.join(tmp, "MCJBPonte.jar")
     with zipfile.ZipFile(jar, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(aqui, "plugin.yml"), "plugin.yml")
