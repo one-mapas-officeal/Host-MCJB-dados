@@ -16,6 +16,7 @@ SUFIXO = "-mcjb"  # dominus-smp -> dominus-smp-mcjb.duckdns.org
 # servidor -> IP
 SERVIDORES = {
     "dominus-smp": "51.161.105.250",
+    "strengthsmp": "51.161.105.250",
 }
 
 
