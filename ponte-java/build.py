@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compila o plugin MCJBPonte, gera o pacote de texturas mcjb-blocos.zip (raiz do site) e grava
+"""Compila o plugin MCJBPonte, gera o pacote de texturas mcjb-blocos.zip e o MCJB-dominus-smp.mcpack (raiz do site) e grava
 no "bedrock on java.py" o .jar (base64) e o SHA1 do pacote.
 Uso: python3 build.py <pasta bin do JDK 25> <pasta libraries/ do Paper>
 (a pasta libraries/ aparece ao rodar: java -Dpaperclip.patchonly=true -jar paper.jar)"""
@@ -110,7 +110,7 @@ jdk = sys.argv[1]
 api = os.pathsep.join(os.path.join(r, a) for r, _, fs in os.walk(sys.argv[2]) for a in fs if a.endswith(".jar"))
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([os.path.join(jdk, "javac"), "--release", "21", "-cp", api, "-d", tmp,
-                    os.path.join(aqui, "src/mcjb/ponte/Ponte.java")], check=True)
+                    os.path.join(aqui, "src/mcjb/ponte/Ponte.java"), os.path.join(aqui, "src/mcjb/ponte/Rank.java")], check=True)
     jar = os.path.join(tmp, "MCJBPonte.jar")
     with zipfile.ZipFile(jar, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(aqui, "plugin.yml"), "plugin.yml")
@@ -126,4 +126,5 @@ s, n1 = re.subn(r'PONTE_JAR = "[A-Za-z0-9+/=]*"', f'PONTE_JAR = "{b64}"', s)
 s, n2 = re.subn(r'PACOTE_SHA1 = "[0-9a-f]*"', f'PACOTE_SHA1 = "{sha1}"', s)
 assert n1 == n2 == 1, "PONTE_JAR ou PACOTE_SHA1 não encontrado no .py"
 open(py, "w").write(s)
+open(os.path.join(raiz, "MCJB-dominus-smp.mcpack"), "wb").write(boj.smp_mcpack())  # o mesmo pacote que o .py instala
 print(f"MCJBPonte.jar: {len(b64)} caracteres em base64 · mcjb-blocos.zip: {len(zipdata)} bytes, SHA1 {sha1}")
