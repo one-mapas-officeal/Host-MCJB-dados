@@ -15,6 +15,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -632,7 +633,14 @@ public final class Ponte extends JavaPlugin implements Listener {
         }
     }
 
+    /** Carrega o chunk antes de pôr algo ali: no Paper 26 só perto de quem joga no Java fica carregado. */
+    private void carregar(Location l) {
+        String t = l.getWorld().getName() + ":" + (l.getBlockX() >> 4) + ":" + (l.getBlockZ() >> 4);
+        if (tickets.add(t)) ticket(t, true);  // cadaSegundo tira quando não tiver mais corpo perto
+    }
+
     private void corpo(String nome, Location l) {
+        carregar(l);
         Entity e = corpos.containsKey(nome) ? Bukkit.getEntity(corpos.get(nome)) : null;
         if (e == null || !e.isValid()) {
             Mannequin m = l.getWorld().spawn(l, Mannequin.class, x -> {
@@ -768,6 +776,7 @@ public final class Ponte extends JavaPlugin implements Listener {
             case "nasce" -> {  // mob ou item que nasceu no Bedrock passa a ser daqui
                 Location l = lugar(o);
                 if (l == null) return;
+                carregar(l);
                 String b = o.get("b").getAsString();
                 if (b.equals("minecraft:item")) {
                     ItemStack it = itemDe(o.get("i"));
@@ -797,6 +806,36 @@ public final class Ponte extends JavaPlugin implements Listener {
             }
             default -> { }
         }
+    }
+
+    // ---------- quem está no Bedrock conta como online no Java (lista de servidores e /list) ----------
+    @EventHandler
+    public void contarNoPing(com.destroystokyo.paper.event.server.PaperServerListPingEvent e) {
+        e.setNumPlayers(e.getNumPlayers() + noBedrock.size());
+        for (String n : noBedrock) e.getListedPlayers().add(new com.destroystokyo.paper.event.server.PaperServerListPingEvent.ListedPlayerInfo(n, Rank.id(n)));
+    }
+
+    private static boolean ehList(String c) {
+        c = c.trim().toLowerCase(Locale.ROOT);
+        if (c.startsWith("/")) c = c.substring(1);
+        return c.equals("list") || c.equals("minecraft:list");
+    }
+
+    private void lista(CommandSender s) {
+        List<String> nomes = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) nomes.add(p.getName());
+        nomes.addAll(noBedrock);
+        s.sendMessage("There are " + nomes.size() + " of a max of " + Bukkit.getMaxPlayers() + " players online: " + String.join(", ", nomes));
+    }
+
+    @EventHandler
+    public void listConsole(org.bukkit.event.server.ServerCommandEvent e) {  // console e RCON (aba Jogadores do painel)
+        if (ehList(e.getCommand())) { e.setCancelled(true); lista(e.getSender()); }
+    }
+
+    @EventHandler
+    public void listJogador(org.bukkit.event.player.PlayerCommandPreprocessEvent e) {
+        if (ehList(e.getMessage())) { e.setCancelled(true); lista(e.getPlayer()); }
     }
 
     /** Jogador do Java morto por quem está no Bedrock: o RankedSMPX não vê o assassino (é um corpo), então a ponte faz a troca. */
