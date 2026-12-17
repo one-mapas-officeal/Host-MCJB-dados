@@ -1537,30 +1537,40 @@ def instalar_ponte():
 
 class Lote:
     """O Bedrock roda só 1 comando do console por tick: junta vários eventos num scriptevent só
-    (até ~2000 letras). Posição de mob: só a mais nova vale."""
+    (até ~2000 letras). Jogadores (posição, chat, entrar...) passam na frente de blocos e mobs:
+    o Java manda muito bloco crescendo (kelp, vinha...) e isso não pode atrasar o corpo de quem está no Java.
+    Posição de mob, de jogador e bloco no mesmo lugar: só a mais nova vale."""
     MAX = 1900
+    LENTOS = ("set", "inv", "mob", "mobsai")
 
     def __init__(self):
-        self.fila = {}
+        self.fila, self.lenta = {}, {}
 
     def por(self, cmd):
         tipo, _, js = cmd[len("scriptevent mcjb:"):].partition(" ")
         d = json.loads(js)
         if tipo in ("mob", "mobsai"):
-            self.fila.pop(("mob", d["u"]), None)
-        if tipo == "pos":  # jogador do Java: só a posição mais nova (senão a fila cresce e o corpo fica para trás)
-            self.fila.pop(("pos", d["n"]), None)
-        chave = ("mob", d["u"]) if tipo == "mob" else ("pos", d["n"]) if tipo == "pos" else object()
-        self.fila[chave] = [tipo, d]
+            chave = ("mob", d["u"])
+        elif tipo == "pos":
+            chave = ("pos", d["n"])
+        elif tipo == "set":
+            chave = ("set", d["d"], d["x"], d["y"], d["z"])
+        else:
+            chave = object()
+        fila = self.lenta if tipo in self.LENTOS else self.fila
+        fila.pop(chave, None)  # a nova vai para o fim
+        fila[chave] = [tipo, d]
 
     def tirar(self):
         lote, tam = [], 0
-        for chave in list(self.fila):
-            t = len(json.dumps(self.fila[chave], separators=(",", ":"), ensure_ascii=False)) + 1
-            if lote and tam + t > self.MAX:
-                break
-            lote.append(self.fila.pop(chave))
-            tam += t
+        for fila in (self.fila, self.lenta):
+            while fila:
+                chave = next(iter(fila))
+                t = len(json.dumps(fila[chave], separators=(",", ":"), ensure_ascii=False)) + 1
+                if lote and tam + t > self.MAX:
+                    return _se("lote", {"l": lote})
+                lote.append(fila.pop(chave))
+                tam += t
         return _se("lote", {"l": lote}) if lote else None  # o comando não aceita texto começando com "["
 
 
@@ -1686,6 +1696,11 @@ if __name__ == "__main__":
     for _x in range(50):
         _l.por(_se("pos", {"n": "Steve", "d": "minecraft:overworld", "x": _x, "y": 0, "z": 0, "yaw": 0, "pitch": 0}))
     assert len(_l.fila) == 1 and next(iter(_l.fila.values()))[1]["x"] == 49
+    for _x in range(3000):  # muito bloco crescendo no Java: o jogador passa na frente
+        _l.por(_se("set", {"d": "minecraft:overworld", "x": _x, "y": 40, "z": 0, "b": "minecraft:kelp", "e": {}}))
+    _l.por(_se("set", {"d": "minecraft:overworld", "x": 0, "y": 40, "z": 0, "b": "minecraft:kelp", "e": {}}))
+    assert len(_l.lenta) == 3000
+    assert json.loads(_l.tirar().split(" ", 2)[2])["l"][0][0] == "pos"
     _sh = {"id": "minecraft:red_shulker_box", "n": 1, "dentro": [{"id": "minecraft:diamond", "n": 7, "s": 0}]}
     assert item_bj(_sh)["dentro"] == [{"n": 7, "c": ["minecraft:diamond"], "s": 0}]
     assert item_jb(_sh)["dentro"] == [{"c": ["minecraft:diamond"], "n": 7, "s": 0}]
