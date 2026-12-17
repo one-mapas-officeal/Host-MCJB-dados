@@ -5,18 +5,17 @@ Cada servidor vira <nome>-mcjb.duckdns.org -> IP da VPS (registro A).
 A DuckDNS não tem SRV: o Java entra pela porta padrão 25565 e o Bedrock pela 19132.
 
 Antes: entre em https://www.duckdns.org, faça login e adicione cada nome
-em "add domain" com "-mcjb" no fim (ex.: dominus-smp-mcjb; a conta grátis tem até 5). Copie o "token" que aparece no topo da página.
+em "add domain" com "-mcjb" no fim (ex.: host-mcjb; a conta grátis tem até 5). Copie o "token" que aparece no topo da página.
 Uso:
     DUCKDNS_TOKEN=... python3 dns.py     aponta todos da lista SERVIDORES
     python3 dns.py --mostrar             só mostra, sem mexer na DuckDNS
 """
 import os, sys, urllib.parse, urllib.request
 
-SUFIXO = "-mcjb"  # dominus-smp -> dominus-smp-mcjb.duckdns.org
+SUFIXO = "-mcjb"  # host -> host-mcjb.duckdns.org
 # servidor -> IP
 SERVIDORES = {
-    "dominus-smp": "51.161.105.250",
-    "strengthsmp": "51.161.105.250",
+    "host": "51.161.105.250",
 }
 
 
