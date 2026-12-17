@@ -104,6 +104,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  *  Mobs e itens no chão: o Java manda; o Bedrock mostra uma cópia e manda para cá os golpes.
  *  Blocos que só existem no Bedrock: estados do bloco de nota + pacote de texturas. */
 public final class Ponte extends JavaPlugin implements Listener {
+    private static final String DISCORD = "https://discord.gg/hyJArcw3uK";
     private static final String NOTA = "minecraft:note_block[instrument=harp,note=0,powered=false]";
     private static final String TAG = "mcjb_corpo";
     private final Map<String, String> idPorEstado = new HashMap<>();
@@ -148,6 +149,9 @@ public final class Ponte extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, this::enviarPosicoes, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::enviarMobs, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::cadaSegundo, 20, 20);
+        getServer().getScheduler().runTaskTimer(this, () -> Bukkit.broadcast(Component.text(  // propaganda a cada 1 min 30 s
+                "EI VENHA PARA O NOSSO SERVIDOR HOST MCJB: " + DISCORD, NamedTextColor.GOLD)
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(DISCORD))), 1800, 1800);
         getServer().getScheduler().runTaskTimer(this, () -> {
             List<Block> l = new ArrayList<>(pendentes);
             pendentes.clear();

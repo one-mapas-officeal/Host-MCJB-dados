@@ -160,6 +160,7 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
 
 // ---------- SMPCore: um jogador dormindo pula a noite ----------
 world.afterEvents.worldLoad.subscribe(() => { world.gameRules.playersSleepingPercentage = 0; });
+system.runInterval(() => world.sendMessage("§6EI VENHA PARA O NOSSO SERVIDOR HOST MCJB: https://discord.gg/hyJArcw3uK"), 1800);  // a cada 1 min 30 s
 
 // ---------- RankedSMPX junto com o Java: o rank vem do Java pela ponte ----------
 function nomeComRank(p) {
