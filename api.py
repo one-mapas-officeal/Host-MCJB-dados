@@ -232,8 +232,8 @@ def main():
     try:
         ThreadingHTTPServer(("0.0.0.0", porta), Handler).serve_forever()
     finally:
-        for p in procs.values():  # fecha a entrada: o .py manda "stop" e salva os mundos
-            p.stdin.close()
+        for p in procs.values():  # SIGTERM: o .py manda "stop" e salva os mundos
+            p.terminate()
 
 
 if __name__ == "__main__":

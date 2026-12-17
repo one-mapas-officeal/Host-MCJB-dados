@@ -10,7 +10,7 @@ Uso: python "bedrock on java.py" <nome>          (<nome>-mcjb.duckdns.org, até 
      python "bedrock on java.py" <nome> --proxy  (só repassa UDP/TCP para <nome>-mcjb.duckdns.org)
 Baixa sozinho o Paper (Java/paper.jar, versão estável mais nova) e o bedrock_server (bedrock/). Use --aceito-eula
 para aceitar o EULA da Mojang (https://aka.ms/MinecraftEULA)."""
-import argparse, asyncio, base64, json, os, platform, random, re, shlex, struct, subprocess, sys, urllib.request, zipfile
+import argparse, asyncio, base64, json, os, platform, random, re, shlex, signal, struct, subprocess, sys, threading, urllib.request, zipfile
 
 DOMAIN = "-mcjb.duckdns.org"
 NAME_RE = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,28}[A-Za-z0-9])?")  # 1..30
@@ -1272,14 +1272,25 @@ async def run_servers(name, java_cmd, bedrock_cmd):
         asyncio.ensure_future(show(folder, pr, por_pasta))
     asyncio.ensure_future(mandar_lotes(por_pasta))
     loop = asyncio.get_running_loop()
-    while procs:
-        line = await loop.run_in_executor(None, sys.stdin.readline)
-        if not line:
-            break
+    parar = asyncio.Event()
+    for sinal in (signal.SIGTERM, signal.SIGINT):  # desligar = SIGTERM (painel, api.py, systemd) ou Ctrl+C
+        loop.add_signal_handler(sinal, parar.set)
+
+    async def mandar(line):
         for pr in procs:  # mesmo comando nos dois = blocos e mundo iguais
             if pr.returncode is None:
                 pr.stdin.write(line.encode())
                 await pr.stdin.drain()
+
+    def ler_console():
+        # sem console (painel/serviço com stdin vazio) isto acaba logo, e os servidores continuam ligados
+        for line in iter(sys.stdin.readline, ""):
+            asyncio.run_coroutine_threadsafe(mandar(line), loop)
+    threading.Thread(target=ler_console, daemon=True).start()
+    if procs:
+        await asyncio.wait([asyncio.ensure_future(parar.wait()),
+                            asyncio.ensure_future(asyncio.gather(*(pr.wait() for pr in procs)))],
+                           return_when=asyncio.FIRST_COMPLETED)
     for pr in procs:  # "stop" salva o mundo antes de fechar
         if pr.returncode is None:
             try:
