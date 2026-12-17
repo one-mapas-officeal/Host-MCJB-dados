@@ -1301,6 +1301,7 @@ async def run_servers(name, java_cmd, bedrock_cmd):
 
 
 DONOS = {"Learthurhp622"}  # donos da host: no Bedrock ganham whitelist ao ligar e OP ao entrar
+DONOS_XUID = {"2535420874129807"}  # xuid do Learthurhp622: OP no permissions.json antes do Bedrock ligar
 
 
 def donos_bedrock(linha):
@@ -1308,7 +1309,7 @@ def donos_bedrock(linha):
     if "Server started" in linha:
         return [f'allowlist add "{n}"' for n in sorted(DONOS)]
     m = re.search(r"Player (connected|Spawned): (.+?),? xuid: (\d+)", linha)
-    if not m or m[2].strip() not in DONOS:
+    if not m or (m[2].strip() not in DONOS and m[3] not in DONOS_XUID):
         return []
     if m[1] == "connected":  # ainda não está no mundo: grava o OP pelo xuid (vale nas próximas entradas também)
         dar_op_permissions(m[3])
@@ -1443,6 +1444,8 @@ if __name__ == "__main__":
             mesma_seed()
             instalar_ponte()
             preparar_mundo_bedrock(a.bedrock_cmd)
+            for x in DONOS_XUID:  # o Bedrock lê o permissions.json ao ligar: o dono já entra como OP
+                dar_op_permissions(x)
             print(f"Java TCP {a.java_port} · Bedrock UDP {a.bedrock_port}")
             asyncio.run(run_servers(a.nome, a.java_cmd, a.bedrock_cmd))
     except (ValueError, KeyboardInterrupt) as e:
