@@ -1307,8 +1307,24 @@ def donos_bedrock(linha):
     """Comandos para o console do Bedrock a partir de uma linha do log dele."""
     if "Server started" in linha:
         return [f'allowlist add "{n}"' for n in sorted(DONOS)]
-    m = re.search(r"Player connected: ([^,]+), xuid", linha)
-    return [f'op "{m[1].strip()}"'] if m and m[1].strip() in DONOS else []
+    m = re.search(r"Player (connected|Spawned): (.+?),? xuid: (\d+)", linha)
+    if not m or m[2].strip() not in DONOS:
+        return []
+    if m[1] == "connected":  # ainda não está no mundo: grava o OP pelo xuid (vale nas próximas entradas também)
+        dar_op_permissions(m[3])
+        return ["permission reload"]
+    return [f'op "{m[2].strip()}"']  # já está no mundo: o op pelo nome funciona agora
+
+
+def dar_op_permissions(xuid, arq="bedrock/permissions.json"):
+    try:
+        lst = json.load(open(arq))
+    except (OSError, ValueError):
+        lst = []
+    if {"permission": "operator", "xuid": xuid} not in lst:
+        lst = [x for x in lst if x.get("xuid") != xuid] + [{"permission": "operator", "xuid": xuid}]
+        with open(arq, "w") as f:
+            json.dump(lst, f, indent=2)
 
 
 async def show(tag, pr, por_pasta):
@@ -1333,7 +1349,14 @@ async def show(tag, pr, por_pasta):
 if __name__ == "__main__":
     assert host_for("meu-server") == "meu-server-mcjb.duckdns.org"
     assert donos_bedrock("[INFO] Server started.") == ['allowlist add "Learthurhp622"']
-    assert donos_bedrock("[INFO] Player connected: Learthurhp622, xuid: 2535400000000000") == ['op "Learthurhp622"']
+    assert donos_bedrock("[INFO] Player Spawned: Learthurhp622 xuid: 2535400000000000, pfid: ab") == ['op "Learthurhp622"']
+    import tempfile
+    _t = tempfile.mktemp()
+    _velho, dar_op_permissions.__defaults__ = dar_op_permissions.__defaults__, (_t,)
+    assert donos_bedrock("[INFO] Player connected: Learthurhp622, xuid: 2535400000000000") == ["permission reload"]
+    assert json.load(open(_t)) == [{"permission": "operator", "xuid": "2535400000000000"}]
+    dar_op_permissions.__defaults__ = _velho
+    os.remove(_t)
     assert donos_bedrock("[INFO] Player connected: Outro, xuid: 1") == []
     assert nome_java("Arthur Dev") == ".Arthur_Dev" and nome_java("ArthurDevProMax2026") == ".ArthurDevProMax"
     assert bedrock_para_java('x [Scripting] MCJB|{"t":"set","d":"minecraft:nether","x":1,"y":64,"z":-2,"b":"minecraft:stone","e":{}}') \
