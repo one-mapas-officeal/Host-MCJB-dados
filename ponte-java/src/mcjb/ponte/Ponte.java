@@ -104,6 +104,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  *  Mobs e itens no chão: o Java manda; o Bedrock mostra uma cópia e manda para cá os golpes.
  *  Blocos que só existem no Bedrock: estados do bloco de nota + pacote de texturas. */
 public final class Ponte extends JavaPlugin implements Listener {
+    private static final String DISCORD = "https://discord.gg/hyJArcw3uK";
     private static final String NOTA = "minecraft:note_block[instrument=harp,note=0,powered=false]";
     private static final String TAG = "mcjb_corpo";
     private final Map<String, String> idPorEstado = new HashMap<>();
@@ -118,6 +119,14 @@ public final class Ponte extends JavaPlugin implements Listener {
     private final Map<String, String> ultimaVida = new HashMap<>();
     private final Set<String> tickets = new HashSet<>();            // áreas mantidas carregadas perto dos corpos
     private NamespacedKey chave;
+    // RankedSMPX junto com o Java: último golpe entre as edições (quem matou, se morrer em até 15 s)
+    private record Golpe(UUID id, String nome, long quando) {
+        boolean recente() { return System.currentTimeMillis() - quando < 15000; }
+    }
+    private final Map<UUID, Golpe> golpeDoBedrock = new HashMap<>();  // jogador do Java -> quem do Bedrock bateu
+    private final Map<String, Golpe> golpeDoJava = new HashMap<>();   // corpo do Bedrock -> quem do Java bateu
+    private final Map<String, String> ultimoRank = new HashMap<>();
+    private int segundos;
 
     @Override
     public void onEnable() {
@@ -140,6 +149,9 @@ public final class Ponte extends JavaPlugin implements Listener {
         getServer().getScheduler().runTaskTimer(this, this::enviarPosicoes, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::enviarMobs, 2, 2);
         getServer().getScheduler().runTaskTimer(this, this::cadaSegundo, 20, 20);
+        getServer().getScheduler().runTaskTimer(this, () -> Bukkit.broadcast(Component.text(  // propaganda a cada 1 min 30 s
+                "EI VENHA PARA O NOSSO SERVIDOR HOST MCJB: " + DISCORD, NamedTextColor.GOLD)
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(DISCORD))), 1800, 1800);
         getServer().getScheduler().runTaskTimer(this, () -> {
             List<Block> l = new ArrayList<>(pendentes);
             pendentes.clear();
@@ -292,6 +304,13 @@ public final class Ponte extends JavaPlugin implements Listener {
 
     /** A cada segundo: mantém a área dos corpos carregada (mobs vivos ali) e os monstros atacam o corpo. */
     private void cadaSegundo() {
+        if (++segundos % 5 == 0) {
+            try {
+                enviarRanks();
+            } catch (RuntimeException e) {
+                getLogger().warning("RankedSMPX: " + e.getMessage());
+            }
+        }
         Set<String> quer = new HashSet<>();
         for (Entity c : corposVivos()) {
             Location l = c.getLocation();
@@ -459,8 +478,10 @@ public final class Ponte extends JavaPlugin implements Listener {
         o.addProperty("t", "dano");
         o.addProperty("n", nome);
         o.addProperty("v", r2(e.getDamage()));
-        if (atk instanceof Player p) o.addProperty("a", p.getName());
-        else o.addProperty("u", atk.getEntityId());
+        if (atk instanceof Player p) {
+            o.addProperty("a", p.getName());
+            golpeDoJava.put(nome, new Golpe(p.getUniqueId(), p.getName(), System.currentTimeMillis()));
+        } else o.addProperty("u", atk.getEntityId());
         log(o.toString());
     }
 
@@ -665,7 +686,7 @@ public final class Ponte extends JavaPlugin implements Listener {
         try {
             switch (a[0]) {
                 case "entra" -> { noBedrock.add(a[1]); atualizarLista(); }
-                case "sai" -> { noBedrock.remove(a[1]); tirarCorpo(a[1]); atualizarLista(); }
+                case "sai" -> { noBedrock.remove(a[1]); ultimoRank.remove(a[1]); tirarCorpo(a[1]); atualizarLista(); }
                 case "pos" -> {
                     World w = mundo(a[2]);
                     if (w == null) return;
@@ -727,6 +748,7 @@ public final class Ponte extends JavaPlugin implements Listener {
                 Entity c = corpoDe(n);
                 Entity alvo = o.has("u") ? vistos.get(o.get("u").getAsInt()) : Bukkit.getPlayerExact(o.get("a").getAsString());
                 if (c == null || alvo == null || !alvo.isValid() || !(alvo instanceof org.bukkit.entity.Damageable d)) return;
+                if (alvo instanceof Player pl) golpeDoBedrock.put(pl.getUniqueId(), new Golpe(Rank.id(n), n, System.currentTimeMillis()));
                 if (o.has("dano")) {
                     d.damage(o.get("dano").getAsDouble(), c);  // flecha: o Bedrock já calculou
                 } else {
@@ -758,7 +780,43 @@ public final class Ponte extends JavaPlugin implements Listener {
                 Entity e = l.getWorld().spawnEntity(l, t);
                 if (o.has("bebe") && o.get("bebe").getAsBoolean() && e instanceof Ageable ag) ag.setBaby();
             }
+            case "morreu" -> {  // morreu no Bedrock: quem matou ganha o rank (RankedSMPX)
+                Rank r = Rank.achar();
+                if (r == null) return;
+                if (o.has("k")) {
+                    String k = o.get("k").getAsString();
+                    r.matou(Rank.id(k), k, Rank.id(n), n);
+                } else if (golpeDoJava.get(n) instanceof Golpe g && g.recente()) {
+                    r.matou(g.id(), g.nome(), Rank.id(n), n);
+                }
+                golpeDoJava.remove(n);
+            }
+            case "msg" -> {  // /dm de quem está no Bedrock para quem está no Java
+                Player alvo = Bukkit.getPlayerExact(o.get("p").getAsString());
+                if (alvo != null) alvo.sendMessage(Component.text(n + " (Bedrock) -> você: " + o.get("m").getAsString(), NamedTextColor.LIGHT_PURPLE));
+            }
             default -> { }
+        }
+    }
+
+    /** Jogador do Java morto por quem está no Bedrock: o RankedSMPX não vê o assassino (é um corpo), então a ponte faz a troca. */
+    @EventHandler
+    public void mortoPeloBedrock(org.bukkit.event.entity.PlayerDeathEvent e) {
+        Golpe g = golpeDoBedrock.remove(e.getEntity().getUniqueId());
+        Rank r = e.getEntity().getKiller() == null && g != null && g.recente() ? Rank.achar() : null;
+        if (r != null) r.matou(g.id(), g.nome(), e.getEntity().getUniqueId(), e.getEntity().getName());
+    }
+
+    /** A cada 5 s: rank e corações de quem está no Bedrock vão para lá (e quem entrou na temporada ganha rank). */
+    private void enviarRanks() {
+        Rank r = Rank.achar();
+        if (r == null) return;
+        for (String n : noBedrock) {
+            UUID u = Rank.id(n);
+            r.entrou(u);
+            Integer rk = r.rank(u);
+            String j = "{\"t\":\"rank\",\"n\":\"" + n + "\",\"r\":" + (rk == null ? 0 : rk) + ",\"h\":" + r2(r.coracoes(u)) + "}";
+            if (!j.equals(ultimoRank.put(n, j))) log(j);
         }
     }
 
