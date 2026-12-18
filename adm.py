@@ -10,6 +10,7 @@ Mostra os servidores ativos e os parados, com busca por nome.
 Na VPS (pasta do api.py):
     python3 adm.py --usuario NOME          cria ou troca a senha de um ADM (pede a senha sem mostrar)
     python3 adm.py --tirar NOME            tira um ADM
+    python3 adm.py --dono NOME             esse ADM vira dono (muda senha de servidor e cria servidor)
     python3 adm.py --bot                   guarda o token do bot (pede sem mostrar; fica só em adm.json, fora do git)
     MCJB_TOKEN=... python3 adm.py          liga o site (o token é o mesmo da API)
 """
@@ -24,7 +25,7 @@ API = "http://127.0.0.1:8080"
 SITE = os.environ.get("MCJB_SITE", "/var/www/mcjb")
 PAINEL = ("/painel.html", "/painel.css", "/painel.js", "/api/p/")  # vão para o painel.py (porta 8081)
 MENSAL = 20
-DONO = "arthurdevpromax"  # só ele muda senha de servidor e cria servidor novo
+DONOS = {"arthurdevpromax"}  # + os de "python3 adm.py --dono NOME": mudam senha de servidor e criam servidor
 SENHAS = os.path.join(BASE, "senhas")  # as mesmas do painel.py (painel de cada servidor)
 CANAIS = {"parados": "1583482776479342785", "ativos": "1583484090076631111",  # #servidores-parados, #servidores-ativos
           "host-on": "1580676155701469284", "anuncios": "1580676193412186204"}       # #host-on, #anuncios
@@ -200,7 +201,7 @@ class H(SimpleHTTPRequestHandler):
             return self.resp(401, {"erro": "usuário ou senha incorretos"})
         FALHAS.pop(ip, None)
         nome = urllib.parse.parse_qs(u.query).get("s", [""])[0]
-        dono = usuario.lower() == DONO
+        dono = usuario.lower() in DONOS | set(ler().get("donos", []))
         try:
             if u.path == "/api/lista":
                 return self.resp(200, {"servidores": servidores(), "dono": dono})
@@ -360,6 +361,13 @@ def main():
         c = ler()
         print("tirado" if c["usuarios"].pop(a[1].lower(), None) else "não existe")
         gravar(c)
+    elif a[:1] == ["--dono"] and len(a) == 2:
+        c = ler()
+        if a[1].lower() not in c["usuarios"]:
+            sys.exit(f"crie o ADM antes: python3 adm.py --usuario {a[1]}")
+        c["donos"] = sorted(set(c.get("donos", [])) | {a[1].lower()})
+        gravar(c)
+        print(f"{a[1]} agora é dono")
     elif a == ["--bot"]:
         t = getpass.getpass("Token do HOST MCJB | BOT (não aparece): ").strip()
         if not re.fullmatch(r"[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}", t):
