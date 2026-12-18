@@ -4,14 +4,13 @@ e o painel de cada servidor (painel.py, porta 8081 só por dentro) sem precisar 
 No painel de ADM só o dono e os ADMs entram (usuário + senha).
 
 Mostra os servidores ativos e os parados, com busca por nome.
-"Parar por pagamento": desliga o servidor pela API e manda no webhook de parados "**Nome** pagar 20 reais".
-"Pago": liga de novo e avisa no mesmo webhook. "Mandar ativos no Discord": lista dos ligados no webhook de ativos.
+"Parar por pagamento": desliga o servidor pela API e o HOST MCJB | BOT manda em #servidores-parados "**Nome** pagar 20 reais".
+"Pago": liga de novo e avisa no mesmo canal. "Mandar ativos no Discord": lista dos ligados em #servidores-ativos.
 
 Na VPS (pasta do api.py):
     python3 adm.py --usuario NOME          cria ou troca a senha de um ADM (pede a senha sem mostrar)
     python3 adm.py --tirar NOME            tira um ADM
-    python3 adm.py --webhook parados       guarda o link do webhook (pede o link; fica só em adm.json, fora do git)
-    python3 adm.py --webhook ativos
+    python3 adm.py --bot                   guarda o token do bot (pede sem mostrar; fica só em adm.json, fora do git)
     MCJB_TOKEN=... python3 adm.py          liga o site (o token é o mesmo da API)
 """
 import functools, getpass, hashlib, hmac, http.client, json, os, re, secrets, shutil, sys, threading, time
@@ -19,11 +18,12 @@ import urllib.parse, urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-CFG = os.path.join(BASE, "adm.json")  # usuários (hash) e webhooks: fora do git
+CFG = os.path.join(BASE, "adm.json")  # usuários (hash) e token do bot: fora do git
 API = "http://127.0.0.1:8080"
 SITE = os.environ.get("MCJB_SITE", "/var/www/mcjb")
 PAINEL = ("/painel.html", "/painel.css", "/painel.js", "/api/p/")  # vão para o painel.py (porta 8081)
 MENSAL = 20
+CANAIS = {"parados": "1583482776479342785", "ativos": "1583484090076631111"}  # #servidores-parados e #servidores-ativos
 TRAVA = threading.Lock()
 FALHAS = {}
 
@@ -32,7 +32,7 @@ def ler():
     try:
         return json.load(open(CFG))
     except (OSError, ValueError):
-        return {"usuarios": {}, "webhooks": {}}
+        return {"usuarios": {}}
 
 
 def gravar(c):
@@ -57,11 +57,13 @@ def bonito(nome):  # dominus-smp -> Dominus SMP
 
 
 def discord(qual, texto):
-    url = ler()["webhooks"].get(qual)
-    if not url:
-        return f"webhook de {qual} não configurado (python3 adm.py --webhook {qual})"
-    req = urllib.request.Request(url, json.dumps({"content": texto[:2000]}).encode(),
-                                 {"Content-Type": "application/json", "User-Agent": "HostMCJB-ADM"})
+    token = ler().get("bot")
+    if not token:
+        return "token do bot não configurado (python3 adm.py --bot)"
+    req = urllib.request.Request(f"https://discord.com/api/v10/channels/{CANAIS[qual]}/messages",
+                                 json.dumps({"content": texto[:2000]}).encode(),
+                                 {"Content-Type": "application/json", "User-Agent": "DiscordBot (HostMCJB-ADM, 1)",
+                                  "Authorization": "Bot " + token})
     try:
         urllib.request.urlopen(req, timeout=10).close()
         return ""
@@ -244,14 +246,14 @@ def main():
         c = ler()
         print("tirado" if c["usuarios"].pop(a[1].lower(), None) else "não existe")
         gravar(c)
-    elif a[:1] == ["--webhook"] and len(a) == 2 and a[1] in ("parados", "ativos"):
-        url = getpass.getpass(f"Link do webhook de {a[1]} (não aparece): ").strip()
-        if not re.fullmatch(r"https://(discord\.com|discordapp\.com)/api/webhooks/\d+/[\w-]+", url):
-            sys.exit("link de webhook do Discord inválido")
+    elif a == ["--bot"]:
+        t = getpass.getpass("Token do HOST MCJB | BOT (não aparece): ").strip()
+        if not re.fullmatch(r"[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}", t):
+            sys.exit("isso não parece um token de bot do Discord")
         c = ler()
-        c["webhooks"][a[1]] = url
+        c["bot"] = t
         gravar(c)
-        print(f"webhook de {a[1]} salvo")
+        print("token do bot salvo")
     elif a:
         sys.exit(__doc__)
     else:
