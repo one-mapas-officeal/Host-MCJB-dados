@@ -278,7 +278,7 @@ async def _sessao(r, w):
 
 def servidor_smtp(porta=25):
     async def rodar():
-        srv = await asyncio.start_server(_sessao, "0.0.0.0", porta)
+        srv = await asyncio.start_server(_sessao, None, porta)  # None = IPv4 e IPv6
         async with srv:
             await srv.serve_forever()
     try:
