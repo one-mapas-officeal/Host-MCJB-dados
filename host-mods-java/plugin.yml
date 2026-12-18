@@ -1,0 +1,6 @@
+name: HostMods
+version: 1.6.12
+main: mcjb.host.HostMods
+api-version: '26.3'
+softdepend: [MCJBPonte]
+description: Host MCJB - lobby, barra de netherita para escolher servidor e volta para o lobby ao morrer sem cama

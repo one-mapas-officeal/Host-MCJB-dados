@@ -1,4 +1,5 @@
-import { world, system, ItemStack, Potions, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus } from "@minecraft/server";
+import { world, system, ItemStack, Potions, CommandPermissionLevel, CustomCommandParamType, CustomCommandStatus, ItemLockMode } from "@minecraft/server";
+import { ActionFormData, ModalFormData } from "@minecraft/server-ui";
 // MCJB dominus-smp: o que os plugins do Java fazem, para quem joga no Bedrock (SlashString, InstaSmelt,
 // InstantBrew, SMPCore: teleporte/mensagens/um dorme/admin, RankedSMPX junto com o Java pela ponte,
 // Chunky e ClickHappyGhasts)
@@ -17,10 +18,10 @@ function ir(p, l, aviso) {
 
 // ---------- comandos (o jogador digita /string, /home...; o nome completo é /mcjb:string) ----------
 const COMANDOS = {
-  string: ["Ganha 64 linhas (de 5 em 5 minutos)", [], [], false, (p) => {
+  string: ["Ganha 64 linhas (de 30 em 30 segundos, igual ao Java)", [], [], false, (p) => {
     const falta = (ESPERA.get(p.name) ?? 0) - Date.now();
     if (falta > 0) return p.sendMessage(`§cEspere ${Math.ceil(falta / 1000)} s para usar /string de novo`);
-    ESPERA.set(p.name, Date.now() + 300000);
+    ESPERA.set(p.name, Date.now() + 30000);
     const sobra = p.getComponent("minecraft:inventory").container.addItem(new ItemStack("minecraft:string", 64));
     if (sobra) p.dimension.spawnItem(sobra, p.location);  // inventário cheio: cai no chão
     p.sendMessage("§aVocê ganhou 64 linhas");
@@ -381,3 +382,76 @@ world.beforeEvents.entityHurt?.subscribe((e) => {  // quem não pode usar não m
   const g = e.hurtEntity, a = e.damageSource?.damagingEntity;
   if (g.typeId === GHAST && a?.typeId === "minecraft:player" && donoDe(g) && !podeUsar(a, g)) e.cancel = true;
 });
+
+// ---------- Tool Dominus: só no Bedrock (no Java os plugins já têm os comandos); um menu com tudo dos mods ----------
+const TOOL_D = "§6Tool Dominus", TOOL_D_ID = "minecraft:nether_star";
+const ABAS = [  // [nome da aba, comandos (chaves de COMANDOS), texto]
+  ["SlashString", ["string"], "Ganha linhas"],
+  ["SMPCore: casas e teleporte", ["sethome", "home", "delhome", "tpa", "tpaccept", "tpdeny", "rtp", "back"], ""],
+  ["SMPCore: mensagens", ["dm", "r"], "Mensagem privada para quem está no Bedrock ou no Java"],
+  ["RankedSMPX", ["rank"], "O rank vem do Java pela ponte"],
+  ["ClickHappyGhasts", ["ghastconfiar", "ghasttirar"], "Agachado + pá: reivindica · agachado + mão vazia: pega · ovo num bloco: solta"],
+  ["InstaSmelt e InstantBrew", [], "Já funcionam sozinhos: a fornalha funde na hora e o suporte de poções fica pronto na hora"],
+];
+const ABA_OP = ["§cOP", ["heal", "feed", "invsee", "vanish", "chunky", "chunkyparar"], "Só operadores veem esta aba"];
+const ehOpD = (p) => p.playerPermissionLevel === 2;
+const ehToolD = (it) => it?.typeId === TOOL_D_ID && it.nameTag === TOOL_D;
+function darToolD(p) {
+  const inv = p.getComponent("minecraft:inventory")?.container;
+  if (!inv) return;
+  for (let i = 0; i < inv.size; i++) if (ehToolD(inv.getItem(i))) return;
+  const it = new ItemStack(TOOL_D_ID, 1);
+  it.nameTag = TOOL_D;
+  it.setLore(["§7Comandos dos mods do Dominus SMP"]);
+  it.lockMode = ItemLockMode.inventory;  // não larga nem põe em baú
+  it.keepOnDeath = true;
+  inv.addItem(it);
+}
+world.afterEvents.playerSpawn.subscribe((e) => system.runTimeout(() => { try { darToolD(e.player); } catch { } }, 30));
+world.afterEvents.itemUse.subscribe((e) => {
+  if (e.source?.typeId === "minecraft:player" && ehToolD(e.itemStack)) system.run(() => menuD(e.source));
+});
+async function mostrarD(p, f) { try { const r = await f.show(p); return r.canceled ? undefined : r; } catch { return undefined; } }
+function nomesOnline() {  // Bedrock + quem está no Java (lista "No Java" da ponte)
+  const n = world.getPlayers().map((q) => q.name);
+  try { for (const x of world.scoreboard.getObjective("mcjb_java")?.getParticipants() ?? []) n.push(x.displayName); } catch { }
+  return [...new Set(n)];
+}
+async function menuD(p) {
+  const abas = ehOpD(p) ? [...ABAS, ABA_OP] : ABAS;
+  const f = new ActionFormData().title("Tool Dominus").body("Comandos dos mods do Dominus SMP");
+  abas.forEach(([nome]) => f.button(nome));
+  const r = await mostrarD(p, f);
+  if (r) abaD(p, abas[r.selection]);
+}
+async function abaD(p, [nome, cmds, texto]) {
+  if (nome === ABA_OP[0] && !ehOpD(p)) return;
+  const f = new ActionFormData().title(nome).body(texto || "");
+  cmds.forEach((c) => f.button(`/${c}\n§7${COMANDOS[c][0]}`));
+  f.button("Voltar");
+  const r = await mostrarD(p, f);
+  if (!r) return;
+  if (r.selection === cmds.length) return menuD(p);
+  rodarD(p, cmds[r.selection]);
+}
+async function rodarD(p, c) {
+  const [desc, obrig, opc, admin, fn] = COMANDOS[c];
+  if (admin && !ehOpD(p)) return p.sendMessage("§cSó operadores");
+  const params = [...obrig.map((x) => [...x, true]), ...opc.map((x) => [...x, false])];
+  if (!params.length) return fn(p);
+  const nomes = nomesOnline(), f = new ModalFormData().title(`/${c}`);
+  for (const [n, tipo, obr] of params) {
+    if (n === "jogador") f.dropdown(n, obr ? nomes : ["(você mesmo)", ...nomes]);
+    else f.textField(`${n}${obr ? "" : " (opcional)"}`, tipo === "Integer" ? "número" : "");
+  }
+  const r = await mostrarD(p, f);
+  if (!r) return;
+  const args = params.map(([n, tipo, obr], i) => {
+    const v = r.formValues[i];
+    if (n === "jogador") return obr ? nomes[v] : v === 0 ? undefined : nomes[v - 1];
+    if (v === "" || v === undefined) return undefined;
+    return tipo === "Integer" ? parseInt(v, 10) : String(v);
+  });
+  if (params.some(([, , obr], i) => obr && (args[i] === undefined || Number.isNaN(args[i])))) return p.sendMessage("§cFaltou preencher");
+  fn(p, ...args);
+}

@@ -27,7 +27,12 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.command.CommandSender;
+import io.papermc.paper.chat.ChatRenderer;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.Inventory;
@@ -42,6 +47,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +70,10 @@ final class Tool implements Listener {
     private final Map<UUID, Location> volta = new HashMap<>();
     private final Map<String, Map<String, Pedido>> pedidos = new HashMap<>();  // alvo -> quem pediu -> pedido
     private final Map<UUID, Consumer<String>> esperando = new HashMap<>();   // próxima mensagem do chat vira texto
+    static final String BETA = "beta-teste";
+    private static final Pattern BAN = Pattern.compile("^/?(?:[\\w-]+:)?(?:ban|ban-ip|banip|ipban|tempban|tban)\\s+(\\S+)", Pattern.CASE_INSENSITIVE);
+    private final Set<String> betas = new HashSet<>();  // nomes (minúsculo) vistos com a tag, para valer também offline
+    private final Path betaArq;
 
     record Pedido(String modo, boolean bedrock, long quando) {
         boolean vale() { return System.currentTimeMillis() - quando < 120_000; }
@@ -71,6 +84,8 @@ final class Tool implements Listener {
         chave = new NamespacedKey(p, "tool");
         casasK = new NamespacedKey(p, "casas");
         arq = p.getDataFolder().toPath().resolve("tool.json");
+        betaArq = p.getDataFolder().toPath().resolve("beta-teste.txt");
+        try { Files.readAllLines(betaArq).forEach(l -> { if (!l.isBlank()) betas.add(l.trim().toLowerCase()); }); } catch (IOException ignored) { }
         try {
             cfg = JsonParser.parseString(Files.readString(arq)).getAsJsonObject();
         } catch (IOException | RuntimeException e) {
@@ -196,7 +211,50 @@ final class Tool implements Listener {
     }
 
     @EventHandler
-    public void entrou(PlayerJoinEvent e) { darTool(e.getPlayer()); }
+    public void entrou(PlayerJoinEvent e) { darTool(e.getPlayer()); ehBeta(e.getPlayer().getName()); }
+
+    // ---------- Tag beta-teste: não pode ser banido e fala com §4[beta tester] ----------
+    boolean ehBeta(String nome) {
+        Player q = Bukkit.getPlayerExact(nome);
+        String k = nome.toLowerCase();
+        if (q != null) {
+            boolean tem = q.getScoreboardTags().contains(BETA);
+            if (tem ? betas.add(k) : betas.remove(k)) {
+                try { Files.write(betaArq, betas); } catch (IOException ignored) { }
+            }
+            return tem;
+        }
+        return betas.contains(k);
+    }
+
+    /** true = é um /ban (ou parecido) contra um beta tester: o comando não roda. */
+    boolean barraBan(String comando, CommandSender s) {
+        Matcher m = BAN.matcher(comando.trim());
+        if (!m.find() || !ehBeta(m.group(1))) return false;
+        s.sendMessage(Component.text(m.group(1) + " é beta tester e não pode ser banido", NamedTextColor.RED));
+        return true;
+    }
+
+    @EventHandler
+    public void comandoJogador(PlayerCommandPreprocessEvent e) { if (barraBan(e.getMessage(), e.getPlayer())) e.setCancelled(true); }
+
+    @EventHandler
+    public void comandoConsole(ServerCommandEvent e) { if (barraBan(e.getCommand(), e.getSender())) e.setCancelled(true); }
+
+    @EventHandler
+    @SuppressWarnings("deprecation")
+    public void login(PlayerLoginEvent e) {  // pega ban feito por qualquer outro caminho
+        if (e.getResult() != PlayerLoginEvent.Result.KICK_BANNED || !betas.contains(e.getPlayer().getName().toLowerCase())) return;
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "pardon " + e.getPlayer().getName());
+        e.allow();
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void chatBeta(AsyncChatEvent e) {
+        if (!e.getPlayer().getScoreboardTags().contains(BETA)) return;
+        ChatRenderer r = e.renderer();
+        e.renderer((src, nome, msg, quem) -> (quem instanceof org.bukkit.command.ConsoleCommandSender ? Component.text("[beta tester] ") : Component.text("[beta tester] ", NamedTextColor.DARK_RED)).append(r.render(src, nome, msg, quem)));
+    }
 
     @EventHandler
     public void renasceu(PlayerRespawnEvent e) { Bukkit.getScheduler().runTask(p, () -> darTool(e.getPlayer())); }
@@ -363,6 +421,12 @@ final class Tool implements Listener {
         pl.getPersistentDataContainer().set(casasK, PersistentDataType.STRING, o.toString());
     }
 
+    private static boolean noLobby(Player pl) {
+        if (Ponte.dim(pl.getWorld()) != null) return false;
+        pl.sendMessage(Component.text("Isso não dá para fazer no lobby", NamedTextColor.RED));
+        return true;
+    }
+
     private static JsonObject ponto(Location l) {
         JsonObject o = new JsonObject();
         o.addProperty("d", Ponte.dim(l.getWorld()));
@@ -395,6 +459,7 @@ final class Tool implements Listener {
             Map<String, JsonObject> c2 = lerCasas(pl);
             String nome = limite(t, 24);
             if (nome.isEmpty() || (!c2.containsKey(nome) && c2.size() >= MAX_CASAS)) return;
+            if (noLobby(pl)) return;
             c2.put(nome, ponto(pl.getLocation()));
             gravarCasas(pl, c2);
             pl.sendMessage(Component.text("Casa \"" + nome + "\" salva", NamedTextColor.GREEN));
@@ -471,6 +536,7 @@ final class Tool implements Listener {
                 tp(pl, q.getLocation(), "Indo até " + de);
             }
         } else if (x.modo().equals("ir")) {  // quem está no Bedrock vem até aqui
+            if (noLobby(pl)) return;
             JsonObject o = ponto(pl.getLocation());
             o.addProperty("t", "tool");
             o.addProperty("a", "tpaok");
@@ -538,6 +604,7 @@ final class Tool implements Listener {
             }, "Clique: ir", pl.isOp() ? "Shift + clique: apagar (OP)" : "");
         }
         if (pl.isOp()) m.botao(16, Material.LIME_DYE, "+ Criar warp aqui (OP)", k -> perguntar(pl, "Nome do warp", t -> {
+            if (noLobby(pl)) return;
             Location l = pl.getLocation();
             criarWarp(limite(t, 24), Ponte.dim(l.getWorld()), l.getX(), l.getY(), l.getZ());
             salvar();
@@ -571,7 +638,7 @@ final class Tool implements Listener {
                 .botao(1, Material.COOKED_BEEF, "Alimentar", k -> { q.setFoodLevel(20); q.setSaturation(20); pl.sendMessage(Component.text(q.getName() + " alimentado", NamedTextColor.GREEN)); })
                 .botao(2, Material.CHEST, "Ver inventário", k -> pl.openInventory(q.getInventory()))
                 .botao(4, Material.IRON_DOOR, "Expulsar", k -> q.kick(Component.text("Expulso por " + pl.getName())))
-                .botao(5, Material.BARRIER, "Banir", k -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban " + q.getName() + " Banido pela Tool MCJB"))
+                .botao(5, Material.BARRIER, "Banir", k -> { if (!barraBan("ban " + q.getName(), pl)) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban " + q.getName() + " Banido pela Tool MCJB"); })
                 .botao(8, Material.ARROW, "Voltar", k -> admin(pl));
         pl.openInventory(m.getInventory());
     }

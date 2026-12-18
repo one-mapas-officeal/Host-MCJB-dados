@@ -132,4 +132,19 @@ with zipfile.ZipFile(os.path.join(raiz, "MCJB-dominus-smp.mcpack"), "w", zipfile
     for pasta, _, arqs in os.walk(src):
         for a in arqs:
             z.write(os.path.join(pasta, a), os.path.relpath(os.path.join(pasta, a), src))
+# host-mods: plugin HostMods.jar e host-mods.mcpack (na raiz, para instalar pelo painel)
+hm = os.path.join(raiz, "host-mods-java")
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run([os.path.join(jdk, "javac"), "--release", "21", "-cp", api, "-d", tmp,
+                    os.path.join(hm, "src/mcjb/host/HostMods.java")], check=True)
+    with zipfile.ZipFile(os.path.join(raiz, "HostMods.jar"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.write(os.path.join(hm, "plugin.yml"), "plugin.yml")
+        for r, _, arqs in os.walk(os.path.join(tmp, "mcjb")):
+            for a in arqs:
+                z.write(os.path.join(r, a), os.path.relpath(os.path.join(r, a), tmp))
+src = os.path.join(raiz, "mcpack", "host-mods")
+with zipfile.ZipFile(os.path.join(raiz, "host-mods.mcpack"), "w", zipfile.ZIP_DEFLATED) as z:
+    for pasta, _, arqs in os.walk(src):
+        for a in arqs:
+            z.write(os.path.join(pasta, a), os.path.relpath(os.path.join(pasta, a), src))
 print(f"MCJBPonte.jar: {len(b64)} caracteres em base64 · mcjb-blocos.zip: {len(zipdata)} bytes, SHA1 {sha1}")

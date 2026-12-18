@@ -1,0 +1,25 @@
+{
+ "format_version": 2,
+ "header": {
+  "name": "host-mods",
+  "description": "Host MCJB: lobby, barra de netherita para escolher servidor, Survival com Tool MCJB",
+  "uuid": "9cde2e19-1bbe-4e4f-b6f6-b93190d5c941",
+  "version": [1, 6, 12],
+  "min_engine_version": [1, 21, 0]
+ },
+ "modules": [
+  {
+   "type": "script",
+   "language": "javascript",
+   "entry": "scripts/main.js",
+   "uuid": "bcd7b8c6-cb86-40f0-b657-1e48d8a5d76a",
+   "version": [1, 6, 12]
+  }
+ ],
+ "dependencies": [
+  {"module_name": "@minecraft/server", "version": "2.13.0-beta"},
+  {"module_name": "@minecraft/server-ui", "version": "2.4.0"},
+  {"module_name": "@minecraft/server-admin", "version": "1.0.0-beta"},
+  {"module_name": "@minecraft/server-net", "version": "1.0.0-beta"}
+ ]
+}
