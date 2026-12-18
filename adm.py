@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Painel de ADM da Host MCJB (porta 8082). Só o dono e os ADMs entram (usuário + senha).
+"""Site da Host MCJB num endereço só (porta 80): as páginas de /var/www/mcjb, o painel de ADM em /adm/
+e o painel de cada servidor (painel.py, porta 8081 só por dentro) sem precisar de :8081.
+No painel de ADM só o dono e os ADMs entram (usuário + senha).
 
 Mostra os servidores ativos e os parados, com busca por nome.
 "Parar por pagamento": desliga o servidor pela API e manda no webhook de parados "**Nome** pagar 20 reais".
@@ -10,14 +12,17 @@ Na VPS (pasta do api.py):
     python3 adm.py --tirar NOME            tira um ADM
     python3 adm.py --webhook parados       guarda o link do webhook (pede o link; fica só em adm.json, fora do git)
     python3 adm.py --webhook ativos
-    MCJB_TOKEN=... python3 adm.py          liga o painel (o token é o mesmo da API)
+    MCJB_TOKEN=... python3 adm.py          liga o site (o token é o mesmo da API)
 """
-import getpass, hashlib, hmac, json, os, re, secrets, sys, threading, time, urllib.parse, urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import functools, getpass, hashlib, hmac, http.client, json, os, re, secrets, shutil, sys, threading, time
+import urllib.parse, urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 CFG = os.path.join(BASE, "adm.json")  # usuários (hash) e webhooks: fora do git
 API = "http://127.0.0.1:8080"
+SITE = os.environ.get("MCJB_SITE", "/var/www/mcjb")
+PAINEL = ("/painel.html", "/painel.css", "/painel.js", "/api/p/")  # vão para o painel.py (porta 8081)
 MENSAL = 20
 TRAVA = threading.Lock()
 FALHAS = {}
@@ -74,7 +79,7 @@ def servidores():
     return api("/api/servers")["servidores"]
 
 
-class H(BaseHTTPRequestHandler):
+class H(SimpleHTTPRequestHandler):
     def resp(self, code, corpo, tipo="application/json; charset=utf-8"):
         data = corpo if isinstance(corpo, bytes) else json.dumps(corpo, ensure_ascii=False).encode()
         self.send_response(code)
@@ -87,15 +92,39 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def painel(self):  # repassa para o painel.py, com o IP de verdade (a trava de senha é por IP)
+        n = int(self.headers.get("Content-Length") or 0)
+        cab = {k: v for k, v in self.headers.items() if k.lower() in ("content-type", "x-senha", "content-length")}
+        cab["X-Real-IP"] = self.client_address[0]
+        c = http.client.HTTPConnection("127.0.0.1", 8081, timeout=600)
+        try:
+            c.request(self.command, self.path, body=self.rfile.read(n) if n else None, headers=cab)
+            r = c.getresponse()
+            self.send_response(r.status)
+            for k, v in r.getheaders():
+                if k.lower() not in ("connection", "transfer-encoding", "server", "date"):
+                    self.send_header(k, v)
+            self.end_headers()
+            shutil.copyfileobj(r, self.wfile)  # backup e mundo podem ser grandes: vai em pedaços
+        except OSError:
+            self.resp(502, {"erro": "painel dos servidores fora do ar"})
+        finally:
+            c.close()
+
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        if self.path.startswith(PAINEL):
+            return self.painel()
+        if self.path.split("?")[0] in ("/adm", "/adm/", "/adm/index.html"):
             return self.resp(200, PAGINA.encode(), "text/html; charset=utf-8")
-        self.do_POST()
+        super().do_GET()  # páginas do site
 
     def do_POST(self):
+        if self.path.startswith(PAINEL):
+            return self.painel()
         u = urllib.parse.urlparse(self.path)
-        if not u.path.startswith("/api/"):
+        if not u.path.startswith("/adm/api/"):
             return self.resp(404, {"erro": "não existe"})
+        u = u._replace(path=u.path[4:])
         ip = self.client_address[0]
         with TRAVA:
             n, t = FALHAS.get(ip, (0, 0))
@@ -155,7 +184,7 @@ const $ = (i) => document.getElementById(i);
 let U = '', P = '', lista = [], confirmar = null;
 function aviso(t, ruim) { $('aviso').textContent = t; $('aviso').className = ruim ? 'erro' : 'bom'; }
 async function req(rota, s) {
-  const r = await fetch(`/api/${rota}${s ? '?s=' + encodeURIComponent(s) : ''}`,
+  const r = await fetch(`/adm/api/${rota}${s ? '?s=' + encodeURIComponent(s) : ''}`,
     {method: 'POST', headers: {'X-Usuario': encodeURIComponent(U), 'X-Senha': encodeURIComponent(P)}});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.erro || ('erro ' + r.status));
@@ -227,10 +256,10 @@ def main():
         sys.exit(__doc__)
     else:
         if not ler()["usuarios"]:
-            sys.exit("nenhum ADM ainda: python3 adm.py --usuario SEU_NOME")
-        porta = int(os.environ.get("MCJB_ADM_PORT", "8082"))
-        print(f"ADM Host MCJB em http://0.0.0.0:{porta}/", flush=True)
-        ThreadingHTTPServer(("0.0.0.0", porta), H).serve_forever()
+            print("AVISO: nenhum ADM ainda (python3 adm.py --usuario SEU_NOME); o site funciona mesmo assim", flush=True)
+        porta = int(os.environ.get("MCJB_ADM_PORT", "80"))
+        print(f"Site Host MCJB em http://0.0.0.0:{porta}/ (ADM em /adm/)", flush=True)
+        ThreadingHTTPServer(("0.0.0.0", porta), functools.partial(H, directory=SITE)).serve_forever()
 
 
 if __name__ == "__main__":
