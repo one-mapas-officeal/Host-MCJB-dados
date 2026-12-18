@@ -9,6 +9,9 @@ GET /api/creat-server?name=X&maxplayerset=N&parceria=0|1&e-mail=E&user-dc=U
     parceria=1: paga. Se o servidor passar de 2 GB, recebe UM e-mail de cobrança
     "Ultrapassagem de servidor", R$ 20/mês, e fica com o limite maior.
     parceria=0: nada é cobrado.
+GET /api/delete-server?name=X&token=T
+    Desliga o servidor (salvando o mundo), guarda um backup em backups/<name>-<data>.tar.gz
+    e apaga a pasta, a senha do painel e a entrada. Sempre exige MCJB_TOKEN.
 
 Variáveis de ambiente:
     MCJB_PORT=8080          porta da API
@@ -18,8 +21,8 @@ Variáveis de ambiente:
     SMTP_HOST, SMTP_PORT=587, SMTP_USER, SMTP_PASS, SMTP_FROM   envio de e-mail
 Uso: python3 api.py
 """
-import hmac, importlib.util, json, os, re, shutil, smtplib, socket, subprocess, sys, threading, time
-from datetime import date
+import hmac, importlib.util, json, os, re, shutil, smtplib, socket, subprocess, sys, tarfile, threading, time
+from datetime import date, datetime
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -135,6 +138,49 @@ def criar(q):
     return 201, publico(s)
 
 
+def apagar(q):
+    with lock:
+        s = next((v for n, v in db.items() if n.lower() == q.get("name", "").lower()), None)
+        if not s:
+            return 404, {"erro": "servidor não existe"}
+        name = s["name"]
+        p = procs.pop(name, None)
+        if p and p.poll() is None:
+            p.terminate()  # SIGTERM: o .py manda "stop" e salva o mundo
+            try:
+                p.wait(120)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                p.wait()
+        pasta = os.path.join(PASTA, name)
+        os.makedirs(os.path.join(BASE, "backups"), exist_ok=True)
+        backup = os.path.join(BASE, "backups", f"{name}-{datetime.now():%Y-%m-%d-%H%M%S}.tar.gz")
+        try:
+            with tarfile.open(backup, "w:gz") as t:
+                if os.path.isdir(pasta):
+                    t.add(pasta, arcname=name)
+                t.addfile(*_json_tar("servidor.json", s))
+        except OSError as e:  # sem backup não apaga nada
+            iniciar(s)
+            return 500, {"erro": f"backup falhou, nada foi apagado: {e}"}
+        shutil.rmtree(pasta, ignore_errors=True)
+        senha = os.path.join(BASE, "senhas", name + ".json")
+        if os.path.exists(senha):
+            os.remove(senha)
+        del db[name]
+        salvar()
+    return 200, {"apagado": name, "backup": backup}
+
+
+def _json_tar(nome, obj):
+    import io
+    data = json.dumps(obj, ensure_ascii=False, indent=1).encode()
+    info = tarfile.TarInfo(nome)
+    info.size = len(data)
+    info.mtime = time.time()
+    return info, io.BytesIO(data)
+
+
 def tamanho(pasta):
     total = 0
     for raiz, _, arquivos in os.walk(pasta):
@@ -207,6 +253,11 @@ class Handler(BaseHTTPRequestHandler):
                 code, body = 401, {"erro": "token inválido"}
             else:
                 code, body = criar(q)
+        elif u.path == "/api/delete-server":
+            if not token or not hmac.compare_digest(q.get("token", ""), token):
+                code, body = 401, {"erro": "token inválido (apagar sempre exige MCJB_TOKEN)"}
+            else:
+                code, body = apagar(q)
         else:
             code, body = 404, {"erro": "rota não existe"}
         data = json.dumps(body, ensure_ascii=False).encode()
