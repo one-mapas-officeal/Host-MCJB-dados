@@ -16,6 +16,7 @@ Na VPS (pasta do api.py):
 """
 import functools, getpass, hashlib, hmac, http.client, json, os, re, secrets, shutil, subprocess, sys, threading, time
 import unicodedata
+import correio
 import urllib.parse, urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -180,31 +181,81 @@ class H(SimpleHTTPRequestHandler):
             return self.painel()
         if self.path.split("?")[0] in ("/adm", "/adm/", "/adm/index.html"):
             return self.resp(200, PAGINA.encode(), "text/html; charset=utf-8")
+        if self.path.split("?")[0] in ("/email", "/email/", "/email/index.html"):
+            return self.resp(200, correio.PAGINA.encode(), "text/html; charset=utf-8")
         super().do_GET()  # páginas do site
+
+    def travado(self):
+        with TRAVA:
+            n, t = FALHAS.get(self.client_address[0], (0, 0))
+            return n >= 8 and time.time() - t < 300
+
+    def falhou(self):
+        with TRAVA:
+            ip = self.client_address[0]
+            FALHAS[ip] = (FALHAS.get(ip, (0, 0))[0] + 1, time.time())
+
+    def corpo(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(min(n, 20000)) or b"{}")
+
+    def email(self, rota):  # /email/api/<rota>: cada pessoa na sua caixa
+        if self.travado():
+            return self.resp(429, {"erro": "muitas tentativas erradas: espere 5 minutos"})
+        e = correio.entrar(urllib.parse.unquote(self.headers.get("X-Email", "")),
+                           urllib.parse.unquote(self.headers.get("X-Senha", "")))
+        if not e:
+            self.falhou()
+            return self.resp(401, {"erro": "e-mail ou senha incorretos"})
+        FALHAS.pop(self.client_address[0], None)
+        try:
+            d = self.corpo()
+            if rota == "caixa":
+                return self.resp(200, correio.caixa(e))
+            if rota == "enviar":
+                correio.enviar(e, str(d.get("para", "")), str(d.get("assunto", "")), str(d.get("texto", "")))
+                return self.resp(200, {"ok": True})
+            if rota in ("lida", "apagar"):
+                correio.marcar(e, str(d.get("id", "")), apagar=rota == "apagar")
+                return self.resp(200, {"ok": True})
+        except ValueError as x:
+            return self.resp(400, {"erro": str(x)})
+        return self.resp(404, {"erro": "não existe"})
 
     def do_POST(self):
         if self.path.startswith(PAINEL):
             return self.painel()
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/email/api/"):
+            return self.email(u.path[len("/email/api/"):])
         if not u.path.startswith("/adm/api/"):
             return self.resp(404, {"erro": "não existe"})
         u = u._replace(path=u.path[4:])
-        ip = self.client_address[0]
-        with TRAVA:
-            n, t = FALHAS.get(ip, (0, 0))
-            if n >= 8 and time.time() - t < 300:
-                return self.resp(429, {"erro": "muitas tentativas erradas: espere 5 minutos"})
+        if self.travado():
+            return self.resp(429, {"erro": "muitas tentativas erradas: espere 5 minutos"})
         usuario = urllib.parse.unquote(self.headers.get("X-Usuario", "")).strip()
         if not senha_ok(usuario, urllib.parse.unquote(self.headers.get("X-Senha", ""))):
-            with TRAVA:
-                FALHAS[ip] = (FALHAS.get(ip, (0, 0))[0] + 1, time.time())
+            self.falhou()
             return self.resp(401, {"erro": "usuário ou senha incorretos"})
-        FALHAS.pop(ip, None)
+        FALHAS.pop(self.client_address[0], None)
         nome = urllib.parse.parse_qs(u.query).get("s", [""])[0]
         dono = usuario.lower() in DONOS | set(ler().get("donos", []))
         try:
             if u.path == "/api/lista":
-                return self.resp(200, {"servidores": servidores(), "dono": dono})
+                return self.resp(200, {"servidores": servidores(), "dono": dono, "emails": correio.contas() if dono else []})
+            if u.path in ("/api/email-criar", "/api/email-apagar"):
+                if not dono:
+                    return self.resp(403, {"erro": "só o dono pode"})
+                d = self.corpo()
+                try:
+                    if u.path == "/api/email-criar":
+                        e = correio.criar(str(d.get("nome", "")), str(d.get("senha", "")))
+                    else:
+                        e = correio.apagar_conta(str(d.get("nome", "")))
+                except ValueError as x:
+                    return self.resp(400, {"erro": str(x)})
+                print(f"[adm] {usuario}: {'criou' if u.path.endswith('criar') else 'apagou'} o e-mail {e}", flush=True)
+                return self.resp(200, {"ok": True, "email": e})
             if u.path in ("/api/senha", "/api/criar"):
                 if not dono:
                     return self.resp(403, {"erro": "só o dono pode"})
@@ -276,7 +327,11 @@ h2{margin-top:24px}small{color:#8a8fa3}</style></head><body>
 <label>Nome (letras, números e -)<input id="cn"></label><label>Máximo de jogadores<input id="cm" type="number" value="20" min="1"></label>
 <label>E-mail do dono<input id="ce" type="email"></label><label>Discord do dono<input id="cd"></label>
 <label><input id="cp" type="checkbox"> Parceria (paga R$ 20 se passar de 2 GB)</label>
-<button id="criar">Criar servidor</button></div></div></div>
+<button id="criar">Criar servidor</button></div>
+<div class="card" style="display:block"><b>E-mails da Host</b> <small>(só funcionam dentro da Host, em /email/)</small>
+<label>Nome do e-mail<input id="en" placeholder="nome"></label><small id="ef"></small>
+<label>Senha (para criar, ou nova senha se já existe)<input id="es" type="password" autocomplete="new-password"></label>
+<button id="ecriar">Criar e-mail</button><div id="emails"></div></div></div></div>
 <script>
 const $ = (i) => document.getElementById(i);
 let U = '', P = '', lista = [], confirmar = null;
@@ -316,10 +371,27 @@ function mostrar() {
 async function carregar() {
   const j = await req('lista'); lista = j.servidores; mostrar();
   $('dono').hidden = !j.dono;
+  $('emails').replaceChildren(...j.emails.map((e) => {
+    const d = document.createElement('div'); d.className = 'card';
+    const b = document.createElement('b'); b.textContent = e; d.append(b);
+    const x = document.createElement('button'); x.className = 'ruim'; x.textContent = 'Apagar';
+    x.onclick = async () => {
+      if (confirmar !== x) { confirmar = x; x.textContent = 'Tem certeza? Toque de novo'; return; }
+      try { await req('email-apagar', '', {nome: e}); aviso(e + ' apagado'); } catch (er) { aviso(er.message, true); }
+      carregar();
+    };
+    d.append(x); return d;
+  }));
   const v = $('ss').value;
   $('ss').replaceChildren(...lista.map((s) => { const o = document.createElement('option'); o.textContent = s.name; return o; }));
   if (v) $('ss').value = v;
 }
+$('en').oninput = () => { $('ef').textContent = $('en').value.trim().toLowerCase() + '.onemapasoficeal@host.mcjb.com.net'; };
+$('ecriar').onclick = async () => {
+  try { const r = await req('email-criar', '', {nome: $('en').value, senha: $('es').value}); $('es').value = '';
+    aviso('E-mail ' + r.email + ' pronto. A pessoa entra em ' + location.origin + '/email/'); carregar(); }
+  catch (e) { aviso(e.message, true); }
+};
 $('mudar').onclick = async () => {
   try { await req('senha', $('ss').value, {senha: $('sn').value}); $('sn').value = ''; aviso('Senha de ' + $('ss').value + ' trocada'); }
   catch (e) { aviso(e.message, true); }
