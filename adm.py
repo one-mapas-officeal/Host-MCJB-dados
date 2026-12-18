@@ -10,10 +10,12 @@ Mostra os servidores ativos e os parados, com busca por nome.
 Na VPS (pasta do api.py):
     python3 adm.py --usuario NOME          cria ou troca a senha de um ADM (pede a senha sem mostrar)
     python3 adm.py --tirar NOME            tira um ADM
+    python3 adm.py --dono NOME             esse ADM vira dono (muda senha de servidor e cria servidor)
     python3 adm.py --bot                   guarda o token do bot (pede sem mostrar; fica só em adm.json, fora do git)
     MCJB_TOKEN=... python3 adm.py          liga o site (o token é o mesmo da API)
 """
-import functools, getpass, hashlib, hmac, http.client, json, os, re, secrets, shutil, sys, threading, time
+import functools, getpass, hashlib, hmac, http.client, json, os, re, secrets, shutil, subprocess, sys, threading, time
+import unicodedata
 import urllib.parse, urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -23,6 +25,8 @@ API = "http://127.0.0.1:8080"
 SITE = os.environ.get("MCJB_SITE", "/var/www/mcjb")
 PAINEL = ("/painel.html", "/painel.css", "/painel.js", "/api/p/")  # vão para o painel.py (porta 8081)
 MENSAL = 20
+DONOS = {"arthurdevpromax"}  # + os de "python3 adm.py --dono NOME": mudam senha de servidor e criam servidor
+SENHAS = os.path.join(BASE, "senhas")  # as mesmas do painel.py (painel de cada servidor)
 CANAIS = {"parados": "1583482776479342785", "ativos": "1583484090076631111",  # #servidores-parados, #servidores-ativos
           "host-on": "1580676155701469284", "anuncios": "1580676193412186204"}       # #host-on, #anuncios
 TRAVA = threading.Lock()
@@ -51,6 +55,21 @@ def _hash(s, sal):
 def senha_ok(u, s):
     d = ler()["usuarios"].get(u.lower())
     return bool(d) and hmac.compare_digest(_hash(s, bytes.fromhex(d["sal"])), d["hash"])
+
+
+def senha_servidor(nome, senha):  # igual ao definir_senha do painel.py
+    senha = unicodedata.normalize("NFKC", senha).strip()
+    if len(senha) < 6:
+        raise ValueError("senha com 6+ caracteres")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", nome) or not os.path.isdir(os.path.join(BASE, "servidores", nome)):
+        raise ValueError("servidor não existe")
+    os.makedirs(SENHAS, mode=0o700, exist_ok=True)
+    sal = secrets.token_bytes(16)
+    pf = os.path.join(SENHAS, nome + ".json")
+    with open(pf + ".tmp", "w") as f:
+        json.dump({"sal": sal.hex(), "hash": _hash(senha, sal)}, f)
+    os.chmod(pf + ".tmp", 0o600)
+    os.replace(pf + ".tmp", pf)
 
 
 def bonito(nome):  # dominus-smp -> Dominus SMP
@@ -182,9 +201,32 @@ class H(SimpleHTTPRequestHandler):
             return self.resp(401, {"erro": "usuário ou senha incorretos"})
         FALHAS.pop(ip, None)
         nome = urllib.parse.parse_qs(u.query).get("s", [""])[0]
+        dono = usuario.lower() in DONOS | set(ler().get("donos", []))
         try:
             if u.path == "/api/lista":
-                return self.resp(200, {"servidores": servidores()})
+                return self.resp(200, {"servidores": servidores(), "dono": dono})
+            if u.path in ("/api/senha", "/api/criar"):
+                if not dono:
+                    return self.resp(403, {"erro": "só o dono pode"})
+                n = int(self.headers.get("Content-Length") or 0)
+                d = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
+                if u.path == "/api/senha":
+                    try:
+                        senha_servidor(nome, str(d.get("senha", "")))
+                    except ValueError as e:
+                        return self.resp(400, {"erro": str(e)})
+                    print(f"[adm] {usuario}: trocou a senha de {nome}", flush=True)
+                    return self.resp(200, {"ok": True})
+                r = api("/api/creat-server", **{"name": d.get("name", ""), "maxplayerset": d.get("max", ""),
+                        "parceria": "1" if d.get("parceria") else "0", "e-mail": d.get("email", ""),
+                        "user-dc": d.get("dc", "")})
+                try:  # libera as portas novas no firewall (Bedrock 1.26 usa TCP)
+                    for porta, proto in ((r["java_port"], "tcp"), (r["bedrock_port"], "tcp"), (r["bedrock_port"], "udp")):
+                        subprocess.run(["ufw", "allow", f"{porta}/{proto}"], capture_output=True)
+                except FileNotFoundError:
+                    pass  # VPS sem ufw
+                print(f"[adm] {usuario}: criou {r['name']}", flush=True)
+                return self.resp(200, {"ok": True, **r})
             if u.path in ("/api/parar", "/api/pago"):
                 pago = u.path == "/api/pago"
                 r = api("/api/ligar-server" if pago else "/api/parar-server", name=nome)
@@ -200,6 +242,8 @@ class H(SimpleHTTPRequestHandler):
                     f"🟢 **{bonito(s['name'])}** · {s['endereco']} · Java {s['java_port']} · Bedrock {s['bedrock_port']}"
                     for s in ativos) or "nenhum")
                 return self.resp(200, {"ok": True, "aviso": discord("ativos", texto)})
+        except (ValueError, KeyError):
+            return self.resp(400, {"erro": "dados inválidos"})
         except urllib.error.HTTPError as e:
             return self.resp(e.code, {"erro": json.loads(e.read() or b"{}").get("erro", str(e))})
         except OSError as e:
@@ -223,14 +267,24 @@ h2{margin-top:24px}small{color:#8a8fa3}</style></head><body>
 <div id="aviso"></div>
 <button class="sec" id="mandar">Mandar ativos no Discord</button> <button class="sec" id="sair">Sair</button>
 <h2>Servidores ativos</h2><div id="ativos"></div>
-<h2>Servidores parados</h2><div id="parados"></div></div>
+<h2>Servidores parados</h2><div id="parados"></div>
+<div id="dono" hidden><h2>Dono</h2>
+<div class="card" style="display:block"><b>Mudar senha do painel de um servidor</b>
+<label>Servidor<select id="ss"></select></label><label>Nova senha<input id="sn" type="password" autocomplete="new-password"></label>
+<button id="mudar">Mudar senha</button></div>
+<div class="card" style="display:block"><b>Criar servidor novo</b>
+<label>Nome (letras, números e -)<input id="cn"></label><label>Máximo de jogadores<input id="cm" type="number" value="20" min="1"></label>
+<label>E-mail do dono<input id="ce" type="email"></label><label>Discord do dono<input id="cd"></label>
+<label><input id="cp" type="checkbox"> Parceria (paga R$ 20 se passar de 2 GB)</label>
+<button id="criar">Criar servidor</button></div></div></div>
 <script>
 const $ = (i) => document.getElementById(i);
 let U = '', P = '', lista = [], confirmar = null;
 function aviso(t, ruim) { $('aviso').textContent = t; $('aviso').className = ruim ? 'erro' : 'bom'; }
-async function req(rota, s) {
+async function req(rota, s, corpo) {
   const r = await fetch(`/adm/api/${rota}${s ? '?s=' + encodeURIComponent(s) : ''}`,
-    {method: 'POST', headers: {'X-Usuario': encodeURIComponent(U), 'X-Senha': encodeURIComponent(P)}});
+    {method: 'POST', headers: {'X-Usuario': encodeURIComponent(U), 'X-Senha': encodeURIComponent(P), 'Content-Type': 'application/json'},
+     body: corpo ? JSON.stringify(corpo) : undefined});
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.erro || ('erro ' + r.status));
   return j;
@@ -259,7 +313,25 @@ function mostrar() {
   if (!$('ativos').children.length) $('ativos').textContent = 'nenhum';
   if (!$('parados').children.length) $('parados').textContent = 'nenhum';
 }
-async function carregar() { lista = (await req('lista')).servidores; mostrar(); }
+async function carregar() {
+  const j = await req('lista'); lista = j.servidores; mostrar();
+  $('dono').hidden = !j.dono;
+  const v = $('ss').value;
+  $('ss').replaceChildren(...lista.map((s) => { const o = document.createElement('option'); o.textContent = s.name; return o; }));
+  if (v) $('ss').value = v;
+}
+$('mudar').onclick = async () => {
+  try { await req('senha', $('ss').value, {senha: $('sn').value}); $('sn').value = ''; aviso('Senha de ' + $('ss').value + ' trocada'); }
+  catch (e) { aviso(e.message, true); }
+};
+$('criar').onclick = async () => {
+  try {
+    const r = await req('criar', '', {name: $('cn').value.trim(), max: $('cm').value, email: $('ce').value.trim(),
+      dc: $('cd').value.trim(), parceria: $('cp').checked});
+    aviso(`Servidor ${r.name} criado: ${r.endereco} · Java ${r.java_port} · Bedrock ${r.bedrock_port}. Agora defina a senha dele acima.`);
+    carregar();
+  } catch (e) { aviso(e.message, true); }
+};
 $('entrar').onclick = async () => {
   U = $('u').value.trim(); P = $('p').value;
   try { await carregar(); $('p').value = ''; $('login').hidden = true; $('app').hidden = false; aviso(''); }
@@ -289,6 +361,13 @@ def main():
         c = ler()
         print("tirado" if c["usuarios"].pop(a[1].lower(), None) else "não existe")
         gravar(c)
+    elif a[:1] == ["--dono"] and len(a) == 2:
+        c = ler()
+        if a[1].lower() not in c["usuarios"]:
+            sys.exit(f"crie o ADM antes: python3 adm.py --usuario {a[1]}")
+        c["donos"] = sorted(set(c.get("donos", [])) | {a[1].lower()})
+        gravar(c)
+        print(f"{a[1]} agora é dono")
     elif a == ["--bot"]:
         t = getpass.getpass("Token do HOST MCJB | BOT (não aparece): ").strip()
         if not re.fullmatch(r"[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}", t):
