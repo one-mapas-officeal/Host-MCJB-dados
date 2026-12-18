@@ -1528,6 +1528,34 @@ def ler_props(caminho):
     return dict(l.split("=", 1) for l in open(caminho).read().splitlines() if "=" in l and not l.startswith("#"))
 
 
+OTIMIZAR = {  # arquivo: {chave: (padrão da Mojang, otimizado)}; só troca o que ainda está no padrão (o painel manda)
+    "Java/server.properties": {"view-distance": ("10", "8"), "simulation-distance": ("10", "6"),
+                               "sync-chunk-writes": ("true", "false")},
+    "bedrock/server.properties": {"view-distance": ("32", "16"), "compression-threshold": ("1", "256")},
+}
+PAPER_OTIMIZAR = {"optimize-explosions: false": "optimize-explosions: true",  # só existe depois do 1º start
+                  "prevent-moving-into-unloaded-chunks: false": "prevent-moving-into-unloaded-chunks: true"}
+JAVA_FLAGS = ("-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions "
+              "-XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 "
+              "-XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 "
+              "-XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 "
+              "-XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem "
+              "-XX:MaxTenuringThreshold=1")  # flags do Aikar (G1 para Minecraft); shortcut: sem -Xmx, a JVM usa 1/4 da RAM
+
+
+def otimizar():
+    """Otimização nos 2 servidores: distâncias menores, compressão de rede e Paper com explosões rápidas."""
+    for arq, chaves in OTIMIZAR.items():
+        atual = ler_props(arq)
+        set_props(arq, {k: novo for k, (padrao, novo) in chaves.items() if atual.get(k, padrao) == padrao})
+    yml = "Java/config/paper-world-defaults.yml"
+    if os.path.exists(yml):
+        texto = open(yml).read()
+        for velho, novo in PAPER_OTIMIZAR.items():
+            texto = texto.replace(velho, novo)
+        open(yml, "w").write(texto)
+
+
 def mesma_seed():
     """Mundos novos: a mesma seed nos dois. Desde a 1.18 o terreno fica bem parecido (não idêntico)."""
     level = ler_props("bedrock/server.properties").get("level-name", "Bedrock level")
@@ -1865,7 +1893,7 @@ if __name__ == "__main__":
     p.add_argument("nome")
     p.add_argument("--proxy", action="store_true")
     p.add_argument("--aceito-eula", action="store_true", help="aceita o EULA da Mojang (eula.txt)")
-    p.add_argument("--java-cmd", default="java -jar paper.jar nogui")
+    p.add_argument("--java-cmd", default=f"java {JAVA_FLAGS} -jar paper.jar nogui")
     p.add_argument("--bedrock-cmd", default="./bedrock_server")
     p.add_argument("--bedrock-port", type=int, default=19132)
     p.add_argument("--java-port", type=int, default=25565)
@@ -1884,6 +1912,7 @@ if __name__ == "__main__":
             set_props("bedrock/server.properties", {"server-port": a.bedrock_port,  # antes de criar o mundo
                       "server-portv6": a.bedrock_port + 1, "max-players": a.max_players})
             mesma_seed()
+            otimizar()
             instalar_ponte()
             preparar_mundo_bedrock(a.bedrock_cmd)
             liberar_modulos()
