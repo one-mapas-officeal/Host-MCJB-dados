@@ -328,7 +328,7 @@ h2{margin-top:24px}small{color:#8a8fa3}</style></head><body>
 <label>E-mail do dono<input id="ce" type="email"></label><label>Discord do dono<input id="cd"></label>
 <label><input id="cp" type="checkbox"> Parceria (paga R$ 20 se passar de 2 GB)</label>
 <button id="criar">Criar servidor</button></div>
-<div class="card" style="display:block"><b>E-mails da Host</b> <small>(só funcionam dentro da Host, em /email/)</small>
+<div class="card" style="display:block"><b>E-mails da Host</b> <small>(a pessoa entra em /email/)</small>
 <label>Nome do e-mail<input id="en" placeholder="nome"></label><small id="ef"></small>
 <label>Senha (para criar, ou nova senha se já existe)<input id="es" type="password" autocomplete="new-password"></label>
 <button id="ecriar">Criar e-mail</button><div id="emails"></div></div></div></div>
@@ -386,7 +386,7 @@ async function carregar() {
   $('ss').replaceChildren(...lista.map((s) => { const o = document.createElement('option'); o.textContent = s.name; return o; }));
   if (v) $('ss').value = v;
 }
-$('en').oninput = () => { $('ef').textContent = $('en').value.trim().toLowerCase() + '.onemapasoficeal@host.mcjb.com.net'; };
+$('en').oninput = () => { $('ef').textContent = $('en').value.trim().toLowerCase() + '.onemapasoficeal@host-mcjb.duckdns.org'; };
 $('ecriar').onclick = async () => {
   try { const r = await req('email-criar', '', {nome: $('en').value, senha: $('es').value}); $('es').value = '';
     aviso('E-mail ' + r.email + ' pronto. A pessoa entra em ' + location.origin + '/email/'); carregar(); }
@@ -455,6 +455,7 @@ def main():
             print("AVISO: nenhum ADM ainda (python3 adm.py --usuario SEU_NOME); o site funciona mesmo assim", flush=True)
         threading.Thread(target=anunciar, daemon=True).start()
         threading.Thread(target=vigiar, daemon=True).start()
+        threading.Thread(target=correio.servidor_smtp, daemon=True).start()  # recebe e-mail de fora (porta 25)
         porta = int(os.environ.get("MCJB_ADM_PORT", "80"))
         print(f"Site Host MCJB em http://0.0.0.0:{porta}/ (ADM em /adm/)", flush=True)
         ThreadingHTTPServer(("0.0.0.0", porta), functools.partial(H, directory=SITE)).serve_forever()

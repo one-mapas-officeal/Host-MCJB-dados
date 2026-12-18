@@ -1,9 +1,16 @@
-"""E-mail interno da Host MCJB: só entre contas da Host, não manda nem recebe de fora (Gmail, Outlook...).
-Só o dono cria as contas (pela área Dono do ADM). Cada pessoa entra em /email/ com o e-mail e a senha dela.
-Dados em correio.json (fora do git): contas (só o hash da senha) e mensagens."""
-import hashlib, hmac, json, os, re, secrets, threading, time, unicodedata
+"""E-mail da Host MCJB (nome.onemapasoficeal@host-mcjb.duckdns.org). Só o dono cria as contas (área Dono do ADM).
+Cada pessoa entra em /email/ com o e-mail e a senha dela. Entre contas da Host entrega na hora; de fora chega pela
+porta 25 desta VPS (o DuckDNS não tem MX, então o Gmail e os outros entregam no IP do domínio) e para fora sai
+direto desta VPS. Dados em correio.json (fora do git): contas (só o hash da senha) e mensagens."""
+import asyncio, email, email.policy, hashlib, hmac, json, os, random, re, secrets, smtplib, socket, ssl, struct
+import threading, time, unicodedata
+from email.message import EmailMessage
+from email.utils import formatdate, make_msgid, parseaddr
 
-FIM = ".onemapasoficeal@host.mcjb.com.net"  # final de todos os e-mails; mude só aqui
+DOMINIO = "host-mcjb.duckdns.org"
+FIM = ".onemapasoficeal@" + DOMINIO  # final de todos os e-mails da Host
+FORA_RE = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,200}\.[A-Za-z]{2,24}")
+MAX_FORA_DIA = 30  # por conta: muito e-mail para fora põe o IP da VPS em lista de spam
 ARQ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "correio.json")
 MAX_MSGS = 5000  # guarda as mais novas
 TRAVA = threading.Lock()
@@ -78,24 +85,201 @@ def caixa(e):
             "enviados": [m for m in reversed(msgs) if m["de"] == e and e not in m.get("apagou", [])]}
 
 
+def _guardar(d, de, para, assunto, texto):
+    m = {"id": secrets.token_hex(8), "de": de, "para": para, "assunto": assunto.strip()[:150] or "(sem assunto)",
+         "texto": texto[:10000], "quando": time.strftime("%Y-%m-%d %H:%M"), "lida": []}
+    d["msgs"] = (d["msgs"] + [m])[-MAX_MSGS:]
+    return m
+
+
 def enviar(e, para, assunto, texto):
     destinos = []
     for p in re.split(r"[,;\s]+", para.strip()):
         if p:
-            destinos.append(endereco(p))
+            destinos.append(p.lower() if "@" in p and not p.lower().endswith(FIM) else endereco(p))
     destinos = list(dict.fromkeys(destinos))
     if not destinos or len(destinos) > 20:
         raise ValueError("coloque de 1 a 20 destinatários")
+    fora = [p for p in destinos if not p.endswith(FIM)]
+    ruins = [p for p in fora if not FORA_RE.fullmatch(p)]
+    if ruins:
+        raise ValueError("e-mail inválido: " + ", ".join(ruins))
     with TRAVA:
         d = _ler()
-        faltam = [p for p in destinos if p not in d["contas"]]
+        faltam = [p for p in destinos if p.endswith(FIM) and p not in d["contas"]]
         if faltam:
             raise ValueError("não existe: " + ", ".join(faltam))
-        m = {"id": secrets.token_hex(8), "de": e, "para": destinos, "assunto": assunto.strip()[:150] or "(sem assunto)",
-             "texto": texto[:10000], "quando": time.strftime("%Y-%m-%d %H:%M"), "lida": []}
-        d["msgs"] = (d["msgs"] + [m])[-MAX_MSGS:]
+        hoje = time.strftime("%Y-%m-%d")
+        conta = d["contas"][e]
+        n = conta.get("fora", {}).get(hoje, 0) + len(fora)
+        if n > MAX_FORA_DIA:
+            raise ValueError(f"limite de {MAX_FORA_DIA} e-mails para fora por dia")
+        if fora:
+            conta["fora"] = {hoje: n}
+        m = _guardar(d, e, destinos, assunto, texto)
         _gravar(d)
+    for p in fora:  # para fora: sai desta VPS, sem travar a página
+        threading.Thread(target=_mandar_fora, args=(e, p, m["assunto"], m["texto"]), daemon=True).start()
     return m
+
+
+# ---------- para fora: acha o servidor de e-mail do destino (MX) e entrega ----------
+def _nome(b, i):  # nome no formato do DNS (com ponteiros)
+    partes, pulou, fim = [], False, i
+    while b[i]:
+        if b[i] & 0xC0 == 0xC0:
+            if not pulou:
+                fim = i + 2
+            i, pulou = struct.unpack(">H", b[i:i + 2])[0] & 0x3FFF, True
+            continue
+        partes.append(b[i + 1:i + 1 + b[i]].decode())
+        i += 1 + b[i]
+    return ".".join(partes), (fim if pulou else i + 1)
+
+
+def mx_de(resposta):
+    _, _, qd, an, _, _ = struct.unpack(">6H", resposta[:12])
+    i = 12
+    for _ in range(qd):
+        i = _nome(resposta, i)[1] + 4
+    r = []
+    for _ in range(an):
+        i = _nome(resposta, i)[1]
+        tipo, _, _, tam = struct.unpack(">HHIH", resposta[i:i + 10])
+        i += 10
+        if tipo == 15:
+            r.append((struct.unpack(">H", resposta[i:i + 2])[0], _nome(resposta, i + 2)[0]))
+        i += tam
+    return [h for _, h in sorted(r)]
+
+
+def mx(dominio):
+    q = struct.pack(">6H", random.randrange(65536), 0x0100, 1, 0, 0, 0)
+    q += b"".join(bytes([len(p)]) + p.encode() for p in dominio.split(".")) + b"\0" + struct.pack(">HH", 15, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(5)
+        s.sendto(q, ("1.1.1.1", 53))
+        return mx_de(s.recv(4096)) or [dominio]
+
+
+def _mandar_fora(de, para, assunto, texto):
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = de, para, assunto
+    msg["Date"], msg["Message-ID"] = formatdate(localtime=True), make_msgid(domain=DOMINIO)
+    msg.set_content(texto)
+    erro = "sem servidor de e-mail"
+    try:
+        hosts = mx(para.split("@")[1])
+    except OSError as x:
+        hosts, erro = [], f"DNS: {x}"
+    for h in hosts[:3]:
+        try:
+            with smtplib.SMTP(h, 25, local_hostname=DOMINIO, timeout=30) as s:
+                s.ehlo()
+                if s.has_extn("starttls"):
+                    s.starttls(context=ssl.create_default_context())
+                    s.ehlo()
+                s.send_message(msg)
+                return
+        except (OSError, smtplib.SMTPException) as x:
+            erro = f"{h}: {x}"
+    with TRAVA:  # não foi: avisa quem mandou
+        d = _ler()
+        _guardar(d, "sistema" + FIM, [de], "Não entregue: " + assunto,
+                 f"A mensagem para {para} não foi entregue.\n\nMotivo: {erro}")
+        _gravar(d)
+
+
+# ---------- de fora: servidor SMTP só para receber (porta 25); não repassa para ninguém ----------
+def receber(bruto, para):
+    m = email.message_from_bytes(bruto, policy=email.policy.default)
+    de = parseaddr(str(m.get("From", "")))[1][:200] or "desconhecido"
+    corpo = m.get_body(preferencelist=("plain", "html"))
+    texto = corpo.get_content() if corpo else ""
+    if corpo and corpo.get_content_type() == "text/html":
+        texto = re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style).*?</\1>", "", texto))
+    with TRAVA:
+        d = _ler()
+        _guardar(d, de, para, str(m.get("Subject", "")), texto.replace("\r\n", "\n").strip())
+        _gravar(d)
+
+
+async def _sessao(r, w):
+    def diz(t):
+        w.write((t + "\r\n").encode())
+    de, para = None, []
+    diz(f"220 {DOMINIO} ESMTP Host MCJB")
+    try:
+        while True:
+            await w.drain()
+            linha = await asyncio.wait_for(r.readline(), 120)
+            if not linha:
+                break
+            cmd = linha.decode("latin-1").strip()
+            up = cmd.upper()
+            if up.startswith("EHLO"):
+                diz(f"250-{DOMINIO}")
+                diz("250 SIZE 2000000")
+            elif up.startswith("HELO"):
+                diz(f"250 {DOMINIO}")
+            elif up.startswith("MAIL FROM:"):
+                de, para = cmd[10:], []
+                diz("250 OK")
+            elif up.startswith("RCPT TO:"):
+                a = parseaddr(cmd[8:].split()[0] if cmd[8:].strip() else "")[1].lower()
+                if de is None:
+                    diz("503 MAIL antes")
+                elif a in _ler()["contas"] and len(para) < 20:
+                    para.append(a)
+                    diz("250 OK")
+                else:
+                    diz("550 Esse e-mail não existe aqui")
+            elif up == "DATA":
+                if not para:
+                    diz("503 RCPT antes")
+                    continue
+                diz("354 Pode mandar; termine com .")
+                await w.drain()
+                partes, tam = [], 0
+                while True:
+                    l = await asyncio.wait_for(r.readline(), 120)
+                    if not l or l in (b".\r\n", b".\n"):
+                        break
+                    tam += len(l)
+                    if tam <= 2_000_000:
+                        partes.append(l[1:] if l.startswith(b"..") else l)
+                if tam > 2_000_000:
+                    diz("552 Grande demais")
+                else:
+                    receber(b"".join(partes), para)
+                    diz("250 Recebido")
+                de, para = None, []
+            elif up == "RSET":
+                de, para = None, []
+                diz("250 OK")
+            elif up == "NOOP":
+                diz("250 OK")
+            elif up == "QUIT":
+                diz("221 Tchau")
+                break
+            else:
+                diz("502 Não sei")
+        await w.drain()
+    except (asyncio.TimeoutError, OSError, ValueError):
+        pass
+    finally:
+        w.close()
+
+
+def servidor_smtp(porta=25):
+    async def rodar():
+        srv = await asyncio.start_server(_sessao, "0.0.0.0", porta)
+        async with srv:
+            await srv.serve_forever()
+    try:
+        asyncio.run(rodar())
+    except OSError as x:
+        print(f"[email] porta {porta} não abriu: {x}", flush=True)
 
 
 def marcar(e, mid, apagar=False):
@@ -120,15 +304,15 @@ input,textarea{width:100%}button{background:#3b82f6;border:0;cursor:pointer}butt
 .msg pre{white-space:pre-wrap;word-break:break-word;font-family:inherit}small{color:#8a8fa3}label{display:block;margin:8px 0}
 .aviso{background:#3a2a10;border-radius:8px;padding:10px;margin:10px 0}#aviso{white-space:pre-wrap}.bom{color:#6f6}.erro{color:#f77}</style></head><body>
 <h1>E-mail da Host MCJB</h1>
-<div class="aviso">⚠️ Este e-mail <b>só funciona dentro da Host</b>: manda e recebe só de outros e-mails da Host.
-Não use ele para se cadastrar em jogos, redes sociais ou outros sites.</div>
-<div id="login"><label>E-mail<input id="u" autocomplete="username" placeholder="nome.onemapasoficeal@host.mcjb.com.net"></label>
+<div class="aviso">⚠️ E-mail grátis da Host: e-mails que você manda para fora (Gmail, Outlook...) podem cair no <b>spam</b>.
+Peça para a pessoa marcar "não é spam". Limite de 30 e-mails para fora por dia.</div>
+<div id="login"><label>E-mail<input id="u" autocomplete="username" placeholder="nome.onemapasoficeal@host-mcjb.duckdns.org"></label>
 <label>Senha<input id="p" type="password" autocomplete="current-password"></label><button id="entrar">Entrar</button></div>
 <div id="aviso"></div>
 <div id="app" hidden><p><b id="eu"></b></p>
 <button id="b-entrada">Entrada</button> <button class="sec" id="b-enviados">Enviados</button>
 <button class="sec" id="b-escrever">Escrever</button> <button class="sec" id="sair">Sair</button>
-<div id="escrever" hidden><label>Para (pode pôr vários, separados por vírgula)<input id="para"></label>
+<div id="escrever" hidden><label>Para (qualquer e-mail; pode pôr vários, separados por vírgula)<input id="para"></label>
 <label>Assunto<input id="assunto" maxlength="150"></label><label>Mensagem<textarea id="texto" rows="8" maxlength="10000"></textarea></label>
 <button id="mandar">Mandar</button></div><div id="lista"></div></div>
 <script>
