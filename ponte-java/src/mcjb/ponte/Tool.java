@@ -421,6 +421,12 @@ final class Tool implements Listener {
         pl.getPersistentDataContainer().set(casasK, PersistentDataType.STRING, o.toString());
     }
 
+    private static boolean noLobby(Player pl) {
+        if (Ponte.dim(pl.getWorld()) != null) return false;
+        pl.sendMessage(Component.text("Isso não dá para fazer no lobby", NamedTextColor.RED));
+        return true;
+    }
+
     private static JsonObject ponto(Location l) {
         JsonObject o = new JsonObject();
         o.addProperty("d", Ponte.dim(l.getWorld()));
@@ -453,6 +459,7 @@ final class Tool implements Listener {
             Map<String, JsonObject> c2 = lerCasas(pl);
             String nome = limite(t, 24);
             if (nome.isEmpty() || (!c2.containsKey(nome) && c2.size() >= MAX_CASAS)) return;
+            if (noLobby(pl)) return;
             c2.put(nome, ponto(pl.getLocation()));
             gravarCasas(pl, c2);
             pl.sendMessage(Component.text("Casa \"" + nome + "\" salva", NamedTextColor.GREEN));
@@ -529,6 +536,7 @@ final class Tool implements Listener {
                 tp(pl, q.getLocation(), "Indo até " + de);
             }
         } else if (x.modo().equals("ir")) {  // quem está no Bedrock vem até aqui
+            if (noLobby(pl)) return;
             JsonObject o = ponto(pl.getLocation());
             o.addProperty("t", "tool");
             o.addProperty("a", "tpaok");
@@ -596,6 +604,7 @@ final class Tool implements Listener {
             }, "Clique: ir", pl.isOp() ? "Shift + clique: apagar (OP)" : "");
         }
         if (pl.isOp()) m.botao(16, Material.LIME_DYE, "+ Criar warp aqui (OP)", k -> perguntar(pl, "Nome do warp", t -> {
+            if (noLobby(pl)) return;
             Location l = pl.getLocation();
             criarWarp(limite(t, 24), Ponte.dim(l.getWorld()), l.getX(), l.getY(), l.getZ());
             salvar();

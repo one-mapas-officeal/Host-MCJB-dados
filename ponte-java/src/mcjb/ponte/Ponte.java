@@ -112,6 +112,7 @@ public final class Ponte extends JavaPlugin implements Listener {
     private final Map<String, String> estadoPorId = new HashMap<>();
     private final Map<String, UUID> corpos = new HashMap<>();
     private final Map<String, String> ultimaPos = new HashMap<>();
+    private final java.util.Set<String> fora = new java.util.HashSet<>();  // no lobby (mundo extra)
     final Set<String> noBedrock = new LinkedHashSet<>();
     private final Set<Block> pendentes = new LinkedHashSet<>();     // blocos a mandar (sem repetir)
     private final Set<Block> invPendentes = new LinkedHashSet<>();  // baús a mandar
@@ -175,7 +176,13 @@ public final class Ponte extends JavaPlugin implements Listener {
     }
 
     // ---------- envio para o .py ----------
+    /** null = mundo extra (ex.: o lobby do host-mods): não é espelhado no Bedrock. */
     static String dim(World w) {
+        for (World x : Bukkit.getWorlds()) {
+            if (x.getEnvironment() != w.getEnvironment()) continue;
+            if (x != w) return null;  // só o primeiro mundo de cada tipo é o "de verdade"
+            break;
+        }
         return switch (w.getEnvironment()) {
             case NETHER -> "minecraft:nether";
             case THE_END -> "minecraft:the_end";
@@ -199,6 +206,7 @@ public final class Ponte extends JavaPlugin implements Listener {
 
     /** Manda o bloco como ele está agora (tipo + estado; bloco novo vai com o id do Bedrock). */
     private void enviar(Block b) {
+        if (dim(b.getWorld()) == null) return;
         String id = novoEm(b), estado = "";
         boolean novo = id != null;
         if (!novo) {
@@ -232,6 +240,11 @@ public final class Ponte extends JavaPlugin implements Listener {
     private void enviarPosicoes() {
         for (Player p : getServer().getOnlinePlayers()) {
             Location l = p.getLocation();
+            if (dim(l.getWorld()) == null) {  // foi para um mundo extra: some do Bedrock até voltar
+                if (fora.add(p.getName())) { ultimaPos.remove(p.getName()); log("{\"t\":\"fora\",\"n\":\"" + p.getName() + "\",\"v\":1}"); }
+                continue;
+            }
+            if (fora.remove(p.getName())) log("{\"t\":\"fora\",\"n\":\"" + p.getName() + "\",\"v\":0}");
             String pos = String.format(java.util.Locale.ROOT, "\"x\":%.2f,\"y\":%.2f,\"z\":%.2f,\"yaw\":%.0f,\"pitch\":%.0f",
                     l.getX(), l.getY(), l.getZ(), l.getYaw(), l.getPitch());
             String json = "{\"t\":\"pos\",\"n\":\"" + p.getName() + "\",\"d\":\"" + dim(l.getWorld()) + "\"," + pos + "}";
@@ -268,6 +281,7 @@ public final class Ponte extends JavaPlugin implements Listener {
         for (Entity c : corposVivos()) {
             for (Entity e : c.getNearbyEntities(48, 48, 48)) {
                 if (e instanceof Player || e instanceof ArmorStand || e.getScoreboardTags().contains(TAG)) continue;
+                if (dim(e.getWorld()) == null) continue;
                 if (e instanceof LivingEntity || e instanceof Item) agora.put(e.getEntityId(), e);
             }
         }
@@ -446,7 +460,7 @@ public final class Ponte extends JavaPlugin implements Listener {
 
     private void enviarInv(Block b) {
         Inventory inv = inventario(b);
-        if (inv == null) return;
+        if (inv == null || dim(b.getWorld()) == null) return;
         JsonObject o = new JsonObject();
         o.addProperty("t", "inv");
         o.addProperty("d", dim(b.getWorld()));
@@ -643,6 +657,7 @@ public final class Ponte extends JavaPlugin implements Listener {
     @EventHandler
     public void saiu(PlayerQuitEvent e) {
         ultimaPos.remove(e.getPlayer().getName());
+        fora.remove(e.getPlayer().getName());
         ultimaVida.remove(e.getPlayer().getName());
     }
 

@@ -1,5 +1,5 @@
 name: MCJBPonte
-version: 1.6.11
+version: 1.6.12
 main: mcjb.ponte.Ponte
 api-version: '26.3'
 description: Ponte Bedrock-Java da Host MCJB (blocos, estados, corpos, blocos que só existem no Bedrock e RankedSMPX junto)
