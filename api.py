@@ -9,6 +9,8 @@ GET /api/creat-server?name=X&maxplayerset=N&parceria=0|1&e-mail=E&user-dc=U
     parceria=1: paga. Se o servidor passar de 2 GB, recebe UM e-mail de cobrança
     "Ultrapassagem de servidor", R$ 20/mês, e fica com o limite maior.
     parceria=0: nada é cobrado.
+GET /api/parar-server?name=X&token=T   /   GET /api/ligar-server?name=X&token=T
+    Para (pagamento atrasado) ou liga de novo. Parado continua parado se a API reiniciar.
 GET /api/delete-server?name=X&token=T
     Desliga o servidor (salvando o mundo), guarda um backup em backups/<name>-<data>.tar.gz
     e apaga a pasta, a senha do painel e a entrada. Sempre exige MCJB_TOKEN.
@@ -97,7 +99,8 @@ def publico(s):  # e-mail, Discord e cobrança não saem na lista pública
 def listar():
     with lock:
         lista = list(db.values())
-    return {"total": len(lista), "servidores": [dict(publico(s), online=online(s)) for s in lista]}
+    return {"total": len(lista), "servidores": [dict(publico(s), online=online(s), parado=bool(s.get("parado")))
+                                                 for s in lista]}
 
 
 def criar(q):
@@ -136,6 +139,26 @@ def criar(q):
         salvar()
         iniciar(s)
     return 201, publico(s)
+
+
+def achar(nome):
+    return next((v for n, v in db.items() if n.lower() == nome.lower()), None)
+
+
+def parar(q, ligar):
+    with lock:
+        s = achar(q.get("name", ""))
+        if not s:
+            return 404, {"erro": "servidor não existe"}
+        s["parado"] = not ligar
+        salvar()
+        p = procs.get(s["name"])
+        vivo = p is not None and p.poll() is None
+        if ligar and not vivo:
+            iniciar(s)
+        elif not ligar and vivo:
+            p.terminate()  # SIGTERM: o .py manda "stop" e salva o mundo
+    return 200, {"name": s["name"], "parado": s["parado"]}
 
 
 def apagar(q):
@@ -253,6 +276,11 @@ class Handler(BaseHTTPRequestHandler):
                 code, body = 401, {"erro": "token inválido"}
             else:
                 code, body = criar(q)
+        elif u.path in ("/api/parar-server", "/api/ligar-server"):
+            if not token or not hmac.compare_digest(q.get("token", ""), token):
+                code, body = 401, {"erro": "token inválido"}
+            else:
+                code, body = parar(q, u.path == "/api/ligar-server")
         elif u.path == "/api/delete-server":
             if not token or not hmac.compare_digest(q.get("token", ""), token):
                 code, body = 401, {"erro": "token inválido (apagar sempre exige MCJB_TOKEN)"}
@@ -276,7 +304,8 @@ def main():
     os.makedirs(PASTA, exist_ok=True)
     db = carregar()
     for s in db.values():
-        iniciar(s)
+        if not s.get("parado"):
+            iniciar(s)
     threading.Thread(target=vigiar, daemon=True).start()
     porta = int(os.environ.get("MCJB_PORT", "8080"))
     print(f"API Host MCJB em http://0.0.0.0:{porta}/api/servers", flush=True)
