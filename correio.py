@@ -162,6 +162,11 @@ def mx(dominio):
         return mx_de(s.recv(4096)) or [dominio]
 
 
+class _SMTP4(smtplib.SMTP):  # só IPv4: o IPv6 da VPS não tem PTR e o Gmail recusa (550 5.7.1)
+    def _get_socket(self, host, port, timeout):
+        return socket.create_connection(socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0][4], timeout)
+
+
 def _mandar_fora(de, para, assunto, texto):
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = de, para, assunto
@@ -174,7 +179,7 @@ def _mandar_fora(de, para, assunto, texto):
         hosts, erro = [], f"DNS: {x}"
     for h in hosts[:3]:
         try:
-            with smtplib.SMTP(h, 25, local_hostname=DOMINIO, timeout=30) as s:
+            with _SMTP4(h, 25, local_hostname=DOMINIO, timeout=30) as s:
                 s.ehlo()
                 if s.has_extn("starttls"):
                     s.starttls(context=ssl.create_default_context())
@@ -273,7 +278,7 @@ async def _sessao(r, w):
 
 def servidor_smtp(porta=25):
     async def rodar():
-        srv = await asyncio.start_server(_sessao, "0.0.0.0", porta)
+        srv = await asyncio.start_server(_sessao, None, porta)  # None = IPv4 e IPv6
         async with srv:
             await srv.serve_forever()
     try:
