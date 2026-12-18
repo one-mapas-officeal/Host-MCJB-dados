@@ -23,7 +23,8 @@ API = "http://127.0.0.1:8080"
 SITE = os.environ.get("MCJB_SITE", "/var/www/mcjb")
 PAINEL = ("/painel.html", "/painel.css", "/painel.js", "/api/p/")  # vão para o painel.py (porta 8081)
 MENSAL = 20
-CANAIS = {"parados": "1583482776479342785", "ativos": "1583484090076631111"}  # #servidores-parados e #servidores-ativos
+CANAIS = {"parados": "1583482776479342785", "ativos": "1583484090076631111",  # #servidores-parados, #servidores-ativos
+          "host-on": "1580676155701469284", "anuncios": "1580676193412186204"}       # #host-on, #anuncios
 TRAVA = threading.Lock()
 FALHAS = {}
 
@@ -75,6 +76,48 @@ def api(rota, **q):
     q["token"] = os.environ.get("MCJB_TOKEN", "")
     with urllib.request.urlopen(f"{API}{rota}?{urllib.parse.urlencode(q)}", timeout=150) as r:
         return json.load(r)
+
+
+def versao():
+    m = re.search(r"PONTE_VERSAO = \[(\d+), (\d+), (\d+)\]", open(os.path.join(BASE, "bedrock on java.py")).read())
+    return ".".join(m.groups())
+
+
+def novidades(v):
+    m = re.search(rf"^## {re.escape(v)}\n(.*?)(?=^## |\Z)", open(os.path.join(BASE, "novidades.md")).read(), re.S | re.M)
+    return m[1].strip() if m else ""
+
+
+def anunciar():  # versão nova da Host (depois do git pull): manda em #anuncios uma vez só
+    try:
+        v = versao()
+        c = ler()
+        if c.get("anunciado") == v:
+            return
+        texto = f"📣 **Host MCJB {v}**\n" + (novidades(v) or "Nova versão no ar!")
+        erro = discord("anuncios", texto)
+        if erro:
+            print(f"[adm] anúncio {v}: {erro}", flush=True)
+        else:
+            c = ler()
+            c["anunciado"] = v
+            gravar(c)
+    except OSError as e:
+        print(f"[adm] anúncio: {e}", flush=True)
+
+
+def vigiar():  # servidor caiu ou voltou: avisa em #host-on
+    antes = None
+    while True:
+        try:
+            agora = {s["name"]: s["online"] for s in servidores()}
+            for nome, on in agora.items():
+                if antes is not None and antes.get(nome, on) != on:
+                    discord("host-on", f"{'🟢' if on else '🔴'} O servidor **{bonito(nome)}** está {'on' if on else 'off'}")
+            antes = agora
+        except (OSError, ValueError, KeyError):
+            pass  # API reiniciando: tenta de novo
+        time.sleep(60)
 
 
 def servidores():
@@ -259,6 +302,8 @@ def main():
     else:
         if not ler()["usuarios"]:
             print("AVISO: nenhum ADM ainda (python3 adm.py --usuario SEU_NOME); o site funciona mesmo assim", flush=True)
+        threading.Thread(target=anunciar, daemon=True).start()
+        threading.Thread(target=vigiar, daemon=True).start()
         porta = int(os.environ.get("MCJB_ADM_PORT", "80"))
         print(f"Site Host MCJB em http://0.0.0.0:{porta}/ (ADM em /adm/)", flush=True)
         ThreadingHTTPServer(("0.0.0.0", porta), functools.partial(H, directory=SITE)).serve_forever()
