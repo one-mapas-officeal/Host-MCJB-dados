@@ -1,5 +1,5 @@
 name: HostMods
-version: 1.6.12
+version: 1.6.13
 main: mcjb.host.HostMods
 api-version: '26.3'
 softdepend: [MCJBPonte]

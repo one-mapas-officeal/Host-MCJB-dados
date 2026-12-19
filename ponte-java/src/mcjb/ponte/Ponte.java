@@ -822,7 +822,7 @@ public final class Ponte extends JavaPlugin implements Listener {
                 NamespacedKey k = NamespacedKey.fromString(b);
                 EntityType t = k == null ? null : Registry.ENTITY_TYPE.get(k);
                 if (t == null || !t.isSpawnable() || !t.isAlive()) return;
-                Entity e = l.getWorld().spawnEntity(l, t);
+                Entity e = l.getWorld().spawnEntity(l, t, false);  // false: sem jóquei aleatório (strider com piglin, galinha com zumbi)
                 if (o.has("bebe") && o.get("bebe").getAsBoolean() && e instanceof Ageable ag) ag.setBaby();
             }
             case "morreu" -> {  // morreu no Bedrock: quem matou ganha o rank (RankedSMPX)
