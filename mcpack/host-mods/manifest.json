@@ -4,7 +4,7 @@
   "name": "host-mods",
   "description": "Host MCJB: lobby, barra de netherita para escolher servidor, Survival com Tool MCJB",
   "uuid": "9cde2e19-1bbe-4e4f-b6f6-b93190d5c941",
-  "version": [1, 6, 12],
+  "version": [1, 6, 13],
   "min_engine_version": [1, 21, 0]
  },
  "modules": [
@@ -13,7 +13,7 @@
    "language": "javascript",
    "entry": "scripts/main.js",
    "uuid": "bcd7b8c6-cb86-40f0-b657-1e48d8a5d76a",
-   "version": [1, 6, 12]
+   "version": [1, 6, 13]
   }
  ],
  "dependencies": [
