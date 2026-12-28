@@ -1,3 +1,6 @@
+## 1.6.14
+- 📜 Termos de uso: no site (termos.html) e numa tela que aparece uma vez só ao entrar no servidor (Java e Bedrock)
+
 ## 1.6.13
 - 🐷 Corrigido: striders e piglins se multiplicando sem parar no Nether (o jóquei da cópia no Bedrock voltava para o Java como mob novo)
 - ⚡ Otimização nos 2 servidores: Java com as flags do Aikar e distâncias menores, Bedrock com menos visão e compressão de rede

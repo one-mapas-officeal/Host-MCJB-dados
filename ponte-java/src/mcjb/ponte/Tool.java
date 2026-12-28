@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.inventory.Book;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -73,7 +74,8 @@ final class Tool implements Listener {
     static final String BETA = "beta-teste";
     private static final Pattern BAN = Pattern.compile("^/?(?:[\\w-]+:)?(?:ban|ban-ip|banip|ipban|tempban|tban)\\s+(\\S+)", Pattern.CASE_INSENSITIVE);
     private final Set<String> betas = new HashSet<>();  // nomes (minúsculo) vistos com a tag, para valer também offline
-    private final Path betaArq;
+    private final Path betaArq, termosArq, termosVistoArq;
+    private final Set<String> termosViram = new HashSet<>();  // UUIDs de quem já viu os termos de uso
 
     record Pedido(String modo, boolean bedrock, long quando) {
         boolean vale() { return System.currentTimeMillis() - quando < 120_000; }
@@ -85,6 +87,9 @@ final class Tool implements Listener {
         casasK = new NamespacedKey(p, "casas");
         arq = p.getDataFolder().toPath().resolve("tool.json");
         betaArq = p.getDataFolder().toPath().resolve("beta-teste.txt");
+        termosArq = p.getDataFolder().toPath().resolve("termos.txt");          // escrito pelo bedrock on java.py
+        termosVistoArq = p.getDataFolder().toPath().resolve("termos-viram.txt");
+        try { Files.readAllLines(termosVistoArq).forEach(l -> { if (!l.isBlank()) termosViram.add(l.trim()); }); } catch (IOException ignored) { }
         try { Files.readAllLines(betaArq).forEach(l -> { if (!l.isBlank()) betas.add(l.trim().toLowerCase()); }); } catch (IOException ignored) { }
         try {
             cfg = JsonParser.parseString(Files.readString(arq)).getAsJsonObject();
@@ -211,7 +216,21 @@ final class Tool implements Listener {
     }
 
     @EventHandler
-    public void entrou(PlayerJoinEvent e) { darTool(e.getPlayer()); ehBeta(e.getPlayer().getName()); }
+    public void entrou(PlayerJoinEvent e) {
+        darTool(e.getPlayer());
+        ehBeta(e.getPlayer().getName());
+        Player pl = e.getPlayer();
+        if (termosViram.contains(pl.getUniqueId().toString())) return;
+        Bukkit.getScheduler().runTaskLater(p, () -> {  // termos de uso: uma vez só por jogador
+            if (!pl.isOnline() || !termosViram.add(pl.getUniqueId().toString())) return;
+            try {
+                List<Component> pags = new ArrayList<>();
+                for (String t : Files.readString(termosArq, StandardCharsets.UTF_8).split("\f")) pags.add(Component.text(t));
+                pl.openBook(Book.book(Component.text("Termos de uso"), Component.text("Host MCJB"), pags));
+                Files.write(termosVistoArq, termosViram);
+            } catch (IOException ignored) { }
+        }, 40);
+    }
 
     // ---------- Tag beta-teste: não pode ser banido e fala com §4[beta tester] ----------
     boolean ehBeta(String nome) {
